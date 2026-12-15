@@ -144,6 +144,19 @@ export default function SiteIcon({ site, className = 'logo' }) {
     );
   }
 
+  if (icon.type === 'url' && icon.src && !imgFailed) {
+    return (
+      <span className={className}>
+        <img
+          src={icon.src}
+          alt={site.name}
+          loading="lazy"
+          onError={() => setImgFailed(true)}
+        />
+      </span>
+    );
+  }
+
   const domain =
     icon.domain ||
     (() => {

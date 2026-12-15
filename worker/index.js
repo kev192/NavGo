@@ -416,6 +416,18 @@ export default {
         return json({ error: '未授权或登录已过期' }, 401);
       }
 
+      if (pathname === '/api/admin/sync-defaults' && method === 'POST') {
+        await Promise.all([
+          writeStore(env, 'categories', DEFAULT_CATEGORIES),
+          writeStore(env, 'sites', SITES),
+        ]);
+        return json({
+          ok: true,
+          categoriesCount: DEFAULT_CATEGORIES.length,
+          sitesCount: SITES.length,
+        });
+      }
+
       if (pathname === '/api/admin/overview' && method === 'GET') {
         const [sites, categories, recommendations, usersIndex, admin] = await Promise.all([
           getSites(env),
