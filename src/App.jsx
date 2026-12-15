@@ -266,10 +266,17 @@ export default function App() {
 
       const prevChoice = getUserSyncChoice(user.id);
       const hasLocalData =
-        favoriteIds.length > 0 || customSites.length > 0 || customCategories.length > 0;
+        quickIds.length > 0 ||
+        favoriteIds.length > 0 ||
+        customSites.length > 0 ||
+        customCategories.length > 0;
       const hasCloudData =
-        cloudFavs.length > 0 || cloudCustomSites.length > 0 || cloudCustomCats.length > 0;
+        (Array.isArray(cloudData.quickIds) && cloudQuick.length > 0) ||
+        cloudFavs.length > 0 ||
+        cloudCustomSites.length > 0 ||
+        cloudCustomCats.length > 0;
       const isDifferent =
+        JSON.stringify(quickIds) !== JSON.stringify(cloudQuick) ||
         JSON.stringify(favoriteIds) !== JSON.stringify(cloudFavs) ||
         JSON.stringify(customSites) !== JSON.stringify(cloudCustomSites) ||
         JSON.stringify(customCategories) !== JSON.stringify(cloudCustomCats);
@@ -1352,6 +1359,10 @@ export default function App() {
 
       {modal === 'syncMerge' && pendingCloudData && (
         <SyncMergeModal
+          localQuickCount={quickIds.length}
+          cloudQuickCount={
+            Array.isArray(pendingCloudData.quickIds) ? pendingCloudData.quickIds.length : 0
+          }
           localCount={favoriteIds.length}
           cloudCount={(pendingCloudData.favorites || []).length}
           onMerge={handleMergeCloud}

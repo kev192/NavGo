@@ -475,11 +475,19 @@ export function UserLoginModal({ onDemoLogin, onClose, showToast }) {
   );
 }
 
-export function SyncMergeModal({ localCount, cloudCount, onMerge, onUseCloud, onClose }) {
+export function SyncMergeModal({
+  localQuickCount = 0,
+  cloudQuickCount = 0,
+  localCount,
+  cloudCount,
+  onMerge,
+  onUseCloud,
+  onClose,
+}) {
   return (
-    <ModalShell title="同步云端收藏数据" onClose={onClose}>
+    <ModalShell title="同步云端数据" onClose={onClose}>
       <p style={{ margin: '0 0 16px', fontSize: 14, color: 'var(--sub)', lineHeight: 1.6 }}>
-        检测到本地浏览器（{localCount} 项收藏）与云端账号（{cloudCount} 项收藏）均有数据，请选择处理方式：
+        检测到本地浏览器（快速访问 {localQuickCount} 项、我的收藏 {localCount} 项）与云端账号（快速访问 {cloudQuickCount} 项、我的收藏 {cloudCount} 项）数据存在差异，请选择处理方式：
       </p>
       <button type="button" className="primary-btn" onClick={onMerge} style={{ marginBottom: 10 }}>
         合并本地与云端数据（推荐）
