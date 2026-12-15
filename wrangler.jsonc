@@ -1,0 +1,20 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "navgo",
+  "main": "worker/index.js",
+  "compatibility_date": "2026-04-01",
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*"]
+  },
+  "vars": {
+    "ADMIN_USERNAME": "admin",
+    "ADMIN_PASSWORD": "admin123"
+  }
+  // 如需在 Cloudflare 生产环境持久化后台修改，请取消下方注释并填入你的 KV Namespace ID：
+  // ,"kv_namespaces": [
+  //   { "binding": "NAVI_KV", "id": "YOUR_KV_NAMESPACE_ID" }
+  // ]
+}
