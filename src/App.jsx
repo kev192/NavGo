@@ -7,7 +7,7 @@ import {
   Compass,
   Home,
   LogOut,
-  MessageSquare,
+  Monitor,
   Pencil,
   Plus,
   Search,
@@ -32,7 +32,6 @@ import EngineIcon from './components/EngineIcon';
 import CalendarPanel from './components/CalendarPanel';
 import {
   AddShortcutModal,
-  FeedbackModal,
   InfoModal,
   RecommendModal,
   SettingsModal,
@@ -78,6 +77,25 @@ function getOrCreateDailyQuoteIdx(date) {
 
 const ADMIN_TOKEN_KEY = 'navi_admin_token';
 const USER_TOKEN_KEY = 'navi_user_token';
+const SYNCED_USERS_KEY = 'navi_synced_users';
+
+function markUserSynced(userId) {
+  try {
+    const list = JSON.parse(localStorage.getItem(SYNCED_USERS_KEY) || '[]');
+    if (Array.isArray(list) && !list.includes(userId)) {
+      localStorage.setItem(SYNCED_USERS_KEY, JSON.stringify([...list, userId]));
+    }
+  } catch {}
+}
+
+function hasUserSynced(userId) {
+  try {
+    const list = JSON.parse(localStorage.getItem(SYNCED_USERS_KEY) || '[]');
+    return Array.isArray(list) && list.includes(userId);
+  } catch {
+    return false;
+  }
+}
 
 export default function App() {
   // 视图状态: 'home' | 'explore' | 'favorites' | 'admin'
@@ -187,8 +205,8 @@ export default function App() {
     }
   }, []);
 
-  // 拉取云端用户数据并检查是否需要合并提示
-  const syncUserOnLogin = async (tk, checkMerge = true) => {
+  // 拉取云端用户数据：仅首次登录提示是否合并，后续登录直接自动同步
+  const syncUserOnLogin = async (tk) => {
     try {
       const res = await fetch('/api/user/data', {
         headers: { Authorization: `Bearer ${tk}` },
@@ -204,7 +222,7 @@ export default function App() {
       setUserProfile(user);
 
       if (!cloudData) {
-        // 云端首次登录无数据，自动上传本地数据
+        // 云端首次登录无数据，自动上传本地数据并标记已确认同步
         await fetch('/api/user/data', {
           method: 'PUT',
           headers: {
@@ -217,6 +235,7 @@ export default function App() {
             customCategories,
           }),
         });
+        markUserSynced(user.id);
         syncReadyRef.current = true;
         showToast(`欢迎回来，${user.name}（已同步本地数据至云端）`);
         return;
@@ -233,15 +252,25 @@ export default function App() {
         customSites.length === cloudCustomSites.length &&
         customCategories.length === cloudCustomCats.length;
 
-      if (checkMerge && (!sameFavs || !sameCustom) && favoriteIds.length > 0 && cloudFavs.length > 0) {
+      const isFirstSyncForUser = !hasUserSynced(user.id);
+
+      if (
+        isFirstSyncForUser &&
+        (!sameFavs || !sameCustom) &&
+        favoriteIds.length > 0 &&
+        cloudFavs.length > 0
+      ) {
         setPendingCloudData(cloudData);
         setModal('syncMerge');
       } else {
         setFavoriteIds(cloudFavs);
         setCustomSites(cloudCustomSites);
         setCustomCategories(cloudCustomCats);
+        markUserSynced(user.id);
         syncReadyRef.current = true;
-        showToast(`已同步 ${user.name} 的云端数据`);
+        if (isFirstSyncForUser) {
+          showToast(`已同步 ${user.name} 的云端数据`);
+        }
       }
     } catch {
       // 忽略网络错误
@@ -250,7 +279,7 @@ export default function App() {
 
   useEffect(() => {
     if (userToken) {
-      syncUserOnLogin(userToken, true);
+      syncUserOnLogin(userToken);
     } else {
       syncReadyRef.current = false;
       setUserProfile(null);
@@ -353,7 +382,15 @@ export default function App() {
       window.matchMedia('(prefers-color-scheme: dark)').matches);
 
   const toggleTheme = () => {
-    setThemeMode(isDarkActive ? 'light' : 'dark');
+    const order = ['light', 'dark', 'system'];
+    const labels = {
+      light: '已切换为浅色模式',
+      dark: '已切换为深色模式',
+      system: '已切换为跟随系统（自动）',
+    };
+    const next = order[(order.indexOf(themeMode) + 1) % order.length];
+    setThemeMode(next);
+    showToast(labels[next]);
   };
 
   const nextQuote = () => {
@@ -546,6 +583,7 @@ export default function App() {
     setFavoriteIds(mergedFavs);
     setCustomSites(mergedSites);
     setCustomCategories(mergedCats);
+    if (userProfile?.id) markUserSynced(userProfile.id);
     setPendingCloudData(null);
     setModal(null);
     syncReadyRef.current = true;
@@ -576,6 +614,7 @@ export default function App() {
     setCustomCategories(
       Array.isArray(pendingCloudData.customCategories) ? pendingCloudData.customCategories : []
     );
+    if (userProfile?.id) markUserSynced(userProfile.id);
     setPendingCloudData(null);
     setModal(null);
     syncReadyRef.current = true;
@@ -713,14 +752,22 @@ export default function App() {
           <button
             type="button"
             className="icon-btn"
-            title={isDarkActive ? '切换为浅色' : '切换为深色'}
+            title={
+              themeMode === 'light'
+                ? '当前：浅色（点击切换深色）'
+                : themeMode === 'dark'
+                ? '当前：深色（点击切换跟随系统）'
+                : '当前：跟随系统（点击切换浅色）'
+            }
             aria-label="切换主题"
             onClick={toggleTheme}
           >
-            {isDarkActive ? (
+            {themeMode === 'light' ? (
+              <Sun size={19} strokeWidth={1.85} />
+            ) : themeMode === 'dark' ? (
               <Moon size={19} strokeWidth={1.85} />
             ) : (
-              <Sun size={19} strokeWidth={1.85} />
+              <Monitor size={19} strokeWidth={1.85} />
             )}
           </button>
           <button
@@ -1189,17 +1236,6 @@ export default function App() {
         </button>
       </footer>
 
-      {/* 右下角悬浮反馈按钮 */}
-      <button
-        type="button"
-        className="feedback"
-        title="意见反馈"
-        aria-label="意见反馈"
-        onClick={() => setModal('feedback')}
-      >
-        <MessageSquare size={20} strokeWidth={1.85} />
-      </button>
-
       {/* 弹窗 */}
       {modal === 'settings' && (
         <SettingsModal
@@ -1244,6 +1280,7 @@ export default function App() {
           onMerge={handleMergeCloud}
           onUseCloud={handleUseCloudOnly}
           onClose={() => {
+            if (userProfile?.id) markUserSynced(userProfile.id);
             setPendingCloudData(null);
             setModal(null);
             syncReadyRef.current = true;
@@ -1262,22 +1299,6 @@ export default function App() {
               });
             } catch {}
             showToast('已提交推荐，感谢你的分享！');
-          }}
-          onClose={() => setModal(null)}
-        />
-      )}
-
-      {modal === 'feedback' && (
-        <FeedbackModal
-          onSubmit={async (payload) => {
-            try {
-              await fetch('/api/feedback', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(payload),
-              });
-            } catch {}
-            showToast('感谢反馈，我们已收到你的建议！');
           }}
           onClose={() => setModal(null)}
         />

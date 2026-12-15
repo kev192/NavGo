@@ -12,8 +12,8 @@ const memoryStore = {
   sites: null,
   categories: null,
   recommendations: [],
-  feedbacks: [],
   adminAuth: null,
+  usersIndex: [],
   users: {},
 };
 
@@ -53,6 +53,37 @@ async function writeStore(env, key, value) {
   } else {
     memoryStore[key] = value;
   }
+}
+
+async function deleteStore(env, key) {
+  if (env.NAVI_KV) {
+    await env.NAVI_KV.delete(key);
+  } else if (key.startsWith('userData:')) {
+    delete memoryStore.users[key];
+  } else {
+    delete memoryStore[key];
+  }
+}
+
+async function upsertUserIndex(env, userObj) {
+  if (!userObj?.id) return;
+  const list = await readStore(env, 'usersIndex', []);
+  const now = new Date().toISOString();
+  const idx = list.findIndex((u) => u.id === userObj.id);
+  const entry = {
+    id: userObj.id,
+    provider: userObj.provider || 'github',
+    name: userObj.name || '用户',
+    avatar: userObj.avatar || '',
+    lastLoginAt: now,
+    createdAt: idx >= 0 ? list[idx].createdAt || now : now,
+  };
+  if (idx >= 0) {
+    list[idx] = entry;
+  } else {
+    list.unshift(entry);
+  }
+  await writeStore(env, 'usersIndex', list);
 }
 
 async function getAdminAuth(env) {
@@ -253,6 +284,7 @@ export default {
         name: ghUser.name || ghUser.login || 'GitHub 用户',
         avatar: ghUser.avatar_url || '',
       };
+      await upsertUserIndex(env, userObj);
       const jwt = await signUserToken(userObj, env);
       return Response.redirect(`${url.origin}/#auth_token=${encodeURIComponent(jwt)}`, 302);
     }
@@ -301,11 +333,12 @@ export default {
         name: gUser.name || gUser.email || 'Google 用户',
         avatar: gUser.picture || '',
       };
+      await upsertUserIndex(env, userObj);
       const jwt = await signUserToken(userObj, env);
       return Response.redirect(`${url.origin}/#auth_token=${encodeURIComponent(jwt)}`, 302);
     }
 
-    // 演示/快捷登录（当未配置 OAuth App 密钥时使用）
+    // 演示登录（未配置 OAuth 时兜底）
     if (pathname === '/api/auth/demo' && method === 'POST') {
       const body = await request.json().catch(() => null);
       const provider = body?.provider === 'google' ? 'google' : 'github';
@@ -315,6 +348,7 @@ export default {
         name: provider === 'google' ? 'Google 用户' : 'GitHub 用户',
         avatar: '',
       };
+      await upsertUserIndex(env, userObj);
       const token = await signUserToken(userObj, env);
       return json({ ok: true, token, user: userObj });
     }
@@ -323,6 +357,7 @@ export default {
     if (pathname === '/api/user/data' && method === 'GET') {
       const user = await verifyUserToken(request, env);
       if (!user) return json({ error: '未登录' }, 401);
+      await upsertUserIndex(env, user);
       const data = await readStore(env, `userData:${user.id}`, null);
       return json({ ok: true, user, data });
     }
@@ -331,6 +366,7 @@ export default {
     if (pathname === '/api/user/data' && method === 'PUT') {
       const user = await verifyUserToken(request, env);
       if (!user) return json({ error: '未登录' }, 401);
+      await upsertUserIndex(env, user);
       const body = await request.json().catch(() => null);
       const payload = {
         favorites: Array.isArray(body?.favorites) ? body.favorites : [],
@@ -342,7 +378,7 @@ export default {
       return json({ ok: true, data: payload });
     }
 
-    // ========== 公开投稿与反馈 ==========
+    // ========== 公开投稿 ==========
     if (pathname === '/api/recommend' && method === 'POST') {
       const body = await request.json().catch(() => null);
       if (!body?.name || !body?.url) {
@@ -359,23 +395,6 @@ export default {
         createdAt: new Date().toISOString(),
       };
       await writeStore(env, 'recommendations', [item, ...list]);
-      return json({ ok: true, item }, 201);
-    }
-
-    if (pathname === '/api/feedback' && method === 'POST') {
-      const body = await request.json().catch(() => null);
-      if (!body?.content) {
-        return json({ error: '请填写反馈内容' }, 400);
-      }
-      const list = await readStore(env, 'feedbacks', []);
-      const item = {
-        id: `fb-${Date.now()}`,
-        type: String(body.type || '建议'),
-        content: String(body.content).trim(),
-        status: 'open',
-        createdAt: new Date().toISOString(),
-      };
-      await writeStore(env, 'feedbacks', [item, ...list]);
       return json({ ok: true, item }, 201);
     }
 
@@ -398,21 +417,82 @@ export default {
       }
 
       if (pathname === '/api/admin/overview' && method === 'GET') {
-        const [sites, categories, recommendations, feedbacks, admin] = await Promise.all([
+        const [sites, categories, recommendations, usersIndex, admin] = await Promise.all([
           getSites(env),
           getCategories(env),
           readStore(env, 'recommendations', []),
-          readStore(env, 'feedbacks', []),
+          readStore(env, 'usersIndex', []),
           getAdminAuth(env),
         ]);
+
+        const users = await Promise.all(
+          usersIndex.map(async (u) => {
+            const uData = await readStore(env, `userData:${u.id}`, null);
+            return {
+              ...u,
+              favoritesCount: Array.isArray(uData?.favorites) ? uData.favorites.length : 0,
+              customSitesCount: Array.isArray(uData?.customSites) ? uData.customSites.length : 0,
+              customCategoriesCount: Array.isArray(uData?.customCategories)
+                ? uData.customCategories.length
+                : 0,
+              updatedAt: uData?.updatedAt || u.lastLoginAt,
+            };
+          })
+        );
+
         return json({
           sites,
           categories,
           recommendations,
-          feedbacks,
+          users,
           adminUsername: admin.username,
           kvBound: Boolean(env.NAVI_KV),
         });
+      }
+
+      // 用户管理：查看指定用户明细
+      const userMatch = pathname.match(/^\/api\/admin\/users\/([^/]+)$/);
+      if (userMatch) {
+        const userId = decodeURIComponent(userMatch[1]);
+        const usersIndex = await readStore(env, 'usersIndex', []);
+        const userInfo = usersIndex.find((u) => u.id === userId);
+        if (!userInfo) return json({ error: '用户不存在' }, 404);
+
+        if (method === 'GET') {
+          const [uData, presetSites] = await Promise.all([
+            readStore(env, `userData:${userId}`, null),
+            getSites(env),
+          ]);
+          const customSites = Array.isArray(uData?.customSites) ? uData.customSites : [];
+          const customCategories = Array.isArray(uData?.customCategories)
+            ? uData.customCategories
+            : [];
+          const favoriteIds = Array.isArray(uData?.favorites) ? uData.favorites : [];
+          const sitePool = [...presetSites, ...customSites];
+          const favoriteSites = favoriteIds
+            .map((id) => sitePool.find((s) => s.id === id))
+            .filter(Boolean);
+
+          return json({
+            user: userInfo,
+            customCategories,
+            customSites,
+            favoriteSites,
+            updatedAt: uData?.updatedAt || userInfo.lastLoginAt,
+          });
+        }
+
+        if (method === 'DELETE') {
+          await Promise.all([
+            deleteStore(env, `userData:${userId}`),
+            writeStore(
+              env,
+              'usersIndex',
+              usersIndex.filter((u) => u.id !== userId)
+            ),
+          ]);
+          return json({ ok: true });
+        }
       }
 
       if (pathname === '/api/admin/account' && method === 'POST') {
@@ -617,28 +697,6 @@ export default {
           recs.filter((r) => r.id !== recId)
         );
         return json({ ok: true });
-      }
-
-      const fbMatch = pathname.match(/^\/api\/admin\/feedbacks\/([^/]+)$/);
-      if (fbMatch) {
-        const fbId = decodeURIComponent(fbMatch[1]);
-        const fbs = await readStore(env, 'feedbacks', []);
-        if (method === 'PATCH') {
-          await writeStore(
-            env,
-            'feedbacks',
-            fbs.map((f) => (f.id === fbId ? { ...f, status: 'resolved' } : f))
-          );
-          return json({ ok: true });
-        }
-        if (method === 'DELETE') {
-          await writeStore(
-            env,
-            'feedbacks',
-            fbs.filter((f) => f.id !== fbId)
-          );
-          return json({ ok: true });
-        }
       }
     }
 

@@ -7,12 +7,14 @@ import {
   ExternalLink,
   Eye,
   EyeOff,
+  FolderOpen,
   Lock,
   LogOut,
   Pencil,
   Plus,
   Search,
   Trash2,
+  User,
   X,
 } from 'lucide-react';
 import SiteIcon from './SiteIcon';
@@ -143,6 +145,107 @@ function AdminCategoryModal({ initial, onSave, onClose }) {
   );
 }
 
+function UserDetailModal({ detail, onClose }) {
+  if (!detail) return null;
+  const { user, customCategories, customSites, favoriteSites } = detail;
+
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <div className="modal-box" style={{ maxWidth: 580 }} onClick={(e) => e.stopPropagation()}>
+        <div className="modal-head">
+          <h3 style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            {user.avatar ? (
+              <img
+                src={user.avatar}
+                alt=""
+                style={{ width: 26, height: 26, borderRadius: '50%' }}
+              />
+            ) : (
+              <User size={20} />
+            )}
+            <span>{user.name} 的云端数据明细</span>
+          </h3>
+          <button type="button" className="modal-close" onClick={onClose}>
+            <X size={18} />
+          </button>
+        </div>
+
+        <div className="field">
+          <label>用户 ID / 登录方式</label>
+          <div style={{ fontSize: 13.5, color: 'var(--ink)' }}>
+            <code>{user.id}</code>（{user.provider === 'google' ? 'Google' : 'GitHub'}）
+          </div>
+        </div>
+
+        <div className="field">
+          <label>自建私有分类（{customCategories.length}）</label>
+          {customCategories.length === 0 ? (
+            <div style={{ fontSize: 13, color: 'var(--sub)' }}>暂无自建分类</div>
+          ) : (
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+              {customCategories.map((c) => (
+                <span key={c} className="cat-pill" style={{ fontSize: 12.5, padding: '4px 10px' }}>
+                  {c}
+                </span>
+              ))}
+            </div>
+          )}
+        </div>
+
+        <div className="field">
+          <label>自建网站（{customSites.length}）</label>
+          {customSites.length === 0 ? (
+            <div style={{ fontSize: 13, color: 'var(--sub)' }}>暂无自建网站</div>
+          ) : (
+            <div className="admin-list" style={{ maxHeight: 170, overflowY: 'auto' }}>
+              {customSites.map((s) => (
+                <div key={s.id} className="admin-row" style={{ padding: '8px 10px' }}>
+                  <div className="admin-row-info">
+                    <b>
+                      {s.name}
+                      <span className="cat-pill">{s.category}</span>
+                    </b>
+                    <a href={s.url} target="_blank" rel="noopener noreferrer" className="url-text">
+                      {s.url} <ExternalLink size={11} />
+                    </a>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
+        <div className="field">
+          <label>全部收藏网站（{favoriteSites.length}）</label>
+          {favoriteSites.length === 0 ? (
+            <div style={{ fontSize: 13, color: 'var(--sub)' }}>暂无收藏网站</div>
+          ) : (
+            <div className="admin-list" style={{ maxHeight: 220, overflowY: 'auto' }}>
+              {favoriteSites.map((s) => (
+                <div key={s.id} className="admin-row" style={{ padding: '8px 10px' }}>
+                  <div className="admin-row-info">
+                    <b>
+                      {s.name}
+                      <span className="cat-pill">{s.category}</span>
+                    </b>
+                    <a href={s.url} target="_blank" rel="noopener noreferrer" className="url-text">
+                      {s.url} <ExternalLink size={11} />
+                    </a>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
+        <button type="button" className="primary-btn" onClick={onClose}>
+          关闭
+        </button>
+      </div>
+    </div>
+  );
+}
+
 export default function AdminPage({
   token,
   onLoginSuccess,
@@ -154,11 +257,11 @@ export default function AdminPage({
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
 
-  const [tab, setTab] = useState('sites'); // 'sites' | 'categories' | 'recommendations' | 'feedbacks' | 'account'
+  const [tab, setTab] = useState('sites'); // 'sites' | 'categories' | 'users' | 'recommendations' | 'account'
   const [sites, setSites] = useState([]);
   const [categories, setCategories] = useState([]);
   const [recommendations, setRecommendations] = useState([]);
-  const [feedbacks, setFeedbacks] = useState([]);
+  const [users, setUsers] = useState([]);
   const [adminUsername, setAdminUsername] = useState('admin');
   const [kvBound, setKvBound] = useState(false);
 
@@ -166,6 +269,7 @@ export default function AdminPage({
   const [search, setSearch] = useState('');
   const [editingSite, setEditingSite] = useState(null);
   const [editingCategory, setEditingCategory] = useState(null);
+  const [userDetail, setUserDetail] = useState(null);
 
   // 修改管理员账号密码表单
   const [currentPassword, setCurrentPassword] = useState('');
@@ -190,7 +294,7 @@ export default function AdminPage({
       setSites(data.sites || []);
       setCategories(data.categories || []);
       setRecommendations(data.recommendations || []);
-      setFeedbacks(data.feedbacks || []);
+      setUsers(data.users || []);
       setAdminUsername(data.adminUsername || 'admin');
       setNewUsername(data.adminUsername || 'admin');
       setKvBound(Boolean(data.kvBound));
@@ -331,6 +435,26 @@ export default function AdminPage({
     }
   };
 
+  const handleViewUserDetail = async (userId) => {
+    const res = await authFetch(`/api/admin/users/${encodeURIComponent(userId)}`);
+    if (!res?.ok) return;
+    const data = await res.json();
+    setUserDetail(data);
+  };
+
+  const handleDeleteUser = async (user) => {
+    if (!window.confirm(`确定要彻底删除用户「${user.name}」的云端收藏与分类数据吗？`)) {
+      return;
+    }
+    const res = await authFetch(`/api/admin/users/${encodeURIComponent(user.id)}`, {
+      method: 'DELETE',
+    });
+    if (res?.ok) {
+      showToast(`已删除用户「${user.name}」的云端数据`);
+      fetchOverview();
+    }
+  };
+
   const handleApproveRec = async (id) => {
     const res = await authFetch(`/api/admin/recommendations/${encodeURIComponent(id)}/approve`, {
       method: 'POST',
@@ -347,26 +471,6 @@ export default function AdminPage({
     });
     if (res?.ok) {
       showToast('已删除推荐记录');
-      fetchOverview();
-    }
-  };
-
-  const handleResolveFb = async (id) => {
-    const res = await authFetch(`/api/admin/feedbacks/${encodeURIComponent(id)}`, {
-      method: 'PATCH',
-    });
-    if (res?.ok) {
-      showToast('已标记为已处理');
-      fetchOverview();
-    }
-  };
-
-  const handleDeleteFb = async (id) => {
-    const res = await authFetch(`/api/admin/feedbacks/${encodeURIComponent(id)}`, {
-      method: 'DELETE',
-    });
-    if (res?.ok) {
-      showToast('已删除反馈');
       fetchOverview();
     }
   };
@@ -485,18 +589,18 @@ export default function AdminPage({
       {/* 统计概览 */}
       <div className="admin-stats">
         <div className="stat-card">
-          <span>收录网站 / 分类</span>
+          <span>收录网站 / 预设分类</span>
           <b>
             {sites.length} / {categories.length}
           </b>
         </div>
         <div className="stat-card">
-          <span>待审核推荐</span>
-          <b>{recommendations.filter((r) => r.status === 'pending').length}</b>
+          <span>已授权用户</span>
+          <b>{users.length}</b>
         </div>
         <div className="stat-card">
-          <span>待处理反馈</span>
-          <b>{feedbacks.filter((f) => f.status === 'open').length}</b>
+          <span>待审核推荐</span>
+          <b>{recommendations.filter((r) => r.status === 'pending').length}</b>
         </div>
       </div>
 
@@ -513,19 +617,15 @@ export default function AdminPage({
           >
             分类管理 ({categories.length})
           </button>
+          <button type="button" className={tab === 'users' ? 'on' : ''} onClick={() => setTab('users')}>
+            用户管理 ({users.length})
+          </button>
           <button
             type="button"
             className={tab === 'recommendations' ? 'on' : ''}
             onClick={() => setTab('recommendations')}
           >
             推荐审核 ({recommendations.length})
-          </button>
-          <button
-            type="button"
-            className={tab === 'feedbacks' ? 'on' : ''}
-            onClick={() => setTab('feedbacks')}
-          >
-            意见反馈 ({feedbacks.length})
           </button>
           <button
             type="button"
@@ -724,6 +824,62 @@ export default function AdminPage({
         </div>
       )}
 
+      {/* 用户管理 */}
+      {tab === 'users' && (
+        <div className="admin-panel">
+          {users.length === 0 ? (
+            <div className="empty-state">暂无已授权 GitHub 或 Google 登录的用户</div>
+          ) : (
+            <div className="admin-list">
+              {users.map((u) => (
+                <div key={u.id} className="admin-row">
+                  <span className="logo" style={{ borderRadius: '50%' }}>
+                    {u.avatar ? (
+                      <img src={u.avatar} alt={u.name} style={{ width: '100%', height: '100%' }} />
+                    ) : (
+                      <User size={20} style={{ color: 'var(--sub)' }} />
+                    )}
+                  </span>
+                  <div className="admin-row-info">
+                    <b>
+                      {u.name}
+                      <span className="cat-pill">
+                        {u.provider === 'google' ? 'Google' : 'GitHub'}
+                      </span>
+                      <span className="cat-pill">收藏 {u.favoritesCount}</span>
+                      <span className="cat-pill">自建分类 {u.customCategoriesCount}</span>
+                    </b>
+                    <small>
+                      ID: {u.id} · 最近登录：
+                      {u.lastLoginAt ? new Date(u.lastLoginAt).toLocaleString('zh-CN') : '-'}
+                    </small>
+                  </div>
+                  <div className="admin-row-actions">
+                    <button
+                      type="button"
+                      className="icon-btn"
+                      onClick={() => handleViewUserDetail(u.id)}
+                      title="查看明细"
+                    >
+                      <FolderOpen size={15} />
+                    </button>
+                    <button
+                      type="button"
+                      className="icon-btn"
+                      style={{ color: '#ef4444' }}
+                      onClick={() => handleDeleteUser(u)}
+                      title="删除用户数据"
+                    >
+                      <Trash2 size={15} />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
       {/* 推荐审核列表 */}
       {tab === 'recommendations' && (
         <div className="admin-panel">
@@ -761,53 +917,6 @@ export default function AdminPage({
                       className="icon-btn"
                       style={{ color: '#ef4444' }}
                       onClick={() => handleDeleteRec(rec.id)}
-                      title="删除"
-                    >
-                      <Trash2 size={15} />
-                    </button>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* 意见反馈列表 */}
-      {tab === 'feedbacks' && (
-        <div className="admin-panel">
-          {feedbacks.length === 0 ? (
-            <div className="empty-state">暂无意见反馈记录</div>
-          ) : (
-            <div className="admin-list">
-              {feedbacks.map((fb) => (
-                <div key={fb.id} className="admin-row">
-                  <div className="admin-row-info">
-                    <b>
-                      {fb.type}
-                      <span className="cat-pill">
-                        {fb.status === 'resolved' ? '已处理' : '待处理'}
-                      </span>
-                    </b>
-                    <small style={{ WebkitLineClamp: 'unset' }}>{fb.content}</small>
-                  </div>
-                  <div className="admin-row-actions">
-                    {fb.status === 'open' && (
-                      <button
-                        type="button"
-                        className="icon-btn"
-                        style={{ color: '#16a34a' }}
-                        onClick={() => handleResolveFb(fb.id)}
-                        title="标记已处理"
-                      >
-                        <Check size={16} />
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      className="icon-btn"
-                      style={{ color: '#ef4444' }}
-                      onClick={() => handleDeleteFb(fb.id)}
                       title="删除"
                     >
                       <Trash2 size={15} />
@@ -884,6 +993,10 @@ export default function AdminPage({
           onSave={handleSaveCategory}
           onClose={() => setEditingCategory(null)}
         />
+      )}
+
+      {userDetail && (
+        <UserDetailModal detail={userDetail} onClose={() => setUserDetail(null)} />
       )}
     </div>
   );
