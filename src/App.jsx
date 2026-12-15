@@ -171,10 +171,11 @@ export default function App() {
     }, 2400);
   };
 
-  // 拉取系统预设分类与站点（由管理后台控制）
+  // 拉取系统预设分类与站点（若管理员已登录则带上 adminToken，一并返回仅管理员可见的隐藏分类）
   useEffect(() => {
     let active = true;
-    fetch('/api/sites')
+    const headers = adminToken ? { Authorization: `Bearer ${adminToken}` } : {};
+    fetch('/api/sites', { headers })
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
         if (!active || !data) return;
@@ -189,7 +190,7 @@ export default function App() {
     return () => {
       active = false;
     };
-  }, [view]);
+  }, [view, adminToken]);
 
   // 接收 OAuth 登录回调 URL hash (#auth_token=...)
   useEffect(() => {
