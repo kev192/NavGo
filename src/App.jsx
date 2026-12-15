@@ -37,6 +37,7 @@ import {
   RecommendModal,
   SettingsModal,
   SyncMergeModal,
+  UnstarConfirmModal,
   UserLoginModal,
 } from './components/Modals';
 import AdminPage from './components/AdminPage';
@@ -137,6 +138,7 @@ export default function App() {
   const [editingQuick, setEditingQuick] = useState(false);
   const [draggedId, setDraggedId] = useState(null);
   const [replacingQuickId, setReplacingQuickId] = useState(null);
+  const [unstarTarget, setUnstarTarget] = useState(null);
 
   // 分类与筛选状态
   const [homeCategory, setHomeCategory] = useState('全部');
@@ -509,14 +511,25 @@ export default function App() {
     return list;
   }, [browseCategorySites, browseTag, browseQuery]);
 
-  // 星标收藏/取消收藏
-  const toggleFavorite = (id) => {
-    setFavoriteIds((prev) => {
-      const exists = prev.includes(id);
-      const next = exists ? prev.filter((item) => item !== id) : [id, ...prev];
-      showToast(exists ? '已从我的收藏移除' : '已添加到我的收藏');
-      return next;
-    });
+  // 星标收藏/取消收藏（已收藏时弹出确认框，防止误删）
+  const toggleFavorite = (site) => {
+    const id = typeof site === 'string' ? site : site?.id;
+    if (!id) return;
+    if (favoriteIds.includes(id)) {
+      const targetObj =
+        typeof site === 'object' ? site : allSites.find((s) => s.id === id) || { id, name: '该网站' };
+      setUnstarTarget(targetObj);
+      setModal('unstarConfirm');
+      return;
+    }
+    setFavoriteIds((prev) => [id, ...prev]);
+    showToast('已添加到我的收藏');
+  };
+
+  const confirmUnstar = (id) => {
+    setFavoriteIds((prev) => prev.filter((item) => item !== id));
+    setUnstarTarget(null);
+    showToast('已取消收藏并从我的收藏移除');
   };
 
   // 我的收藏：用户自己添加网站、自建分类与标签
@@ -1129,7 +1142,7 @@ export default function App() {
                         type="button"
                         className={`star-btn${starred ? ' gold' : ''}`}
                         aria-label={starred ? '取消收藏' : '收藏'}
-                        onClick={() => toggleFavorite(site.id)}
+                        onClick={() => toggleFavorite(site)}
                       >
                         <Star size={16} strokeWidth={1.8} />
                       </button>
@@ -1389,6 +1402,17 @@ export default function App() {
             showToast('已提交推荐，感谢你的分享！');
           }}
           onClose={() => setModal(null)}
+        />
+      )}
+
+      {modal === 'unstarConfirm' && unstarTarget && (
+        <UnstarConfirmModal
+          site={unstarTarget}
+          onConfirm={confirmUnstar}
+          onClose={() => {
+            setUnstarTarget(null);
+            setModal(null);
+          }}
         />
       )}
 

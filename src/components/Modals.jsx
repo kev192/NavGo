@@ -499,6 +499,38 @@ export function SyncMergeModal({
   );
 }
 
+export function UnstarConfirmModal({ site, onConfirm, onClose }) {
+  if (!site) return null;
+  return (
+    <ModalShell title="取消收藏" onClose={onClose}>
+      <p style={{ margin: '0 0 18px', fontSize: 14, color: 'var(--sub)', lineHeight: 1.65 }}>
+        确定要取消收藏「<b style={{ color: 'var(--ink)' }}>{site.name}</b>」吗？取消收藏后将会从「我的收藏」页面删除。
+      </p>
+      <div style={{ display: 'flex', gap: 10 }}>
+        <button
+          type="button"
+          className="ghost-btn"
+          style={{ border: '1px solid var(--edge)' }}
+          onClick={onClose}
+        >
+          再想想
+        </button>
+        <button
+          type="button"
+          className="primary-btn"
+          style={{ background: '#ef4444' }}
+          onClick={() => {
+            onConfirm(site.id);
+            onClose();
+          }}
+        >
+          确认取消收藏
+        </button>
+      </div>
+    </ModalShell>
+  );
+}
+
 export function InfoModal({ type, onClose }) {
   const contentMap = {
     dmca: {
