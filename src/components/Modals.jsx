@@ -104,15 +104,22 @@ export function SettingsModal({
 export function AddShortcutModal({
   title = '添加快速访问',
   categories,
+  customCategories = [],
+  allowCustomCategory = true,
   onAdd,
   onClose,
 }) {
-  const catOptions = (categories && categories.length > 0
-    ? categories
-    : CATEGORIES.filter((c) => c !== '全部'));
+  const defaultCats =
+    categories && categories.length > 0
+      ? categories
+      : CATEGORIES.filter((c) => c !== '全部');
+  const mergedOptions = Array.from(new Set([...defaultCats, ...customCategories]));
+
   const [name, setName] = useState('');
   const [url, setUrl] = useState('');
-  const [category, setCategory] = useState(catOptions[0] || '工具');
+  const [creatingCat, setCreatingCat] = useState(false);
+  const [category, setCategory] = useState(mergedOptions[0] || '工具');
+  const [customCatName, setCustomCatName] = useState('');
   const [desc, setDesc] = useState('');
 
   const handleSubmit = (e) => {
@@ -123,10 +130,14 @@ export function AddShortcutModal({
     if (!/^https?:\/\//i.test(trimmedUrl)) {
       trimmedUrl = `https://${trimmedUrl}`;
     }
+    const finalCat = creatingCat ? customCatName.trim() || '自定义' : category;
+    const isCustomCategory =
+      !defaultCats.includes(finalCat);
     onAdd({
       name: trimmedName,
       url: trimmedUrl,
-      category,
+      category: finalCat,
+      isCustomCategory,
       desc: desc.trim() || '自定义收藏网站',
     });
     onClose();
@@ -156,14 +167,35 @@ export function AddShortcutModal({
           />
         </div>
         <div className="field">
-          <label>分类</label>
-          <select value={category} onChange={(e) => setCategory(e.target.value)}>
-            {catOptions.map((c) => (
-              <option key={c} value={c}>
-                {c}
-              </option>
-            ))}
-          </select>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+            <label style={{ margin: 0 }}>分类</label>
+            {allowCustomCategory && (
+              <button
+                type="button"
+                style={{ fontSize: 12, color: 'var(--blue)', fontWeight: 500 }}
+                onClick={() => setCreatingCat((v) => !v)}
+              >
+                {creatingCat ? '选择已有分类' : '+ 新建私有分类'}
+              </button>
+            )}
+          </div>
+          {creatingCat ? (
+            <input
+              type="text"
+              placeholder="输入新分类名称（仅登录后在我的收藏中显示）"
+              value={customCatName}
+              onChange={(e) => setCustomCatName(e.target.value)}
+              required
+            />
+          ) : (
+            <select value={category} onChange={(e) => setCategory(e.target.value)}>
+              {mergedOptions.map((c) => (
+                <option key={c} value={c}>
+                  {c}
+                </option>
+              ))}
+            </select>
+          )}
         </div>
         <div className="field">
           <label>简介（可选）</label>
@@ -312,64 +344,81 @@ export function FeedbackModal({ onSubmit, onClose }) {
   );
 }
 
-export function AdminLoginModal({ onSuccess, onClose, showToast }) {
-  const [username, setUsername] = useState('admin');
-  const [password, setPassword] = useState('');
-  const [loading, setLoading] = useState(false);
+export function UserLoginModal({ onDemoLogin, onClose, showToast }) {
+  const [loading, setLoading] = useState('');
 
-  const handleSubmit = async (e) => {
-    e.preventDefault();
-    setLoading(true);
+  const startLogin = async (provider) => {
+    setLoading(provider);
     try {
-      const res = await fetch('/api/admin/login', {
+      const pRes = await fetch('/api/auth/providers');
+      const providers = pRes.ok ? await pRes.json() : {};
+      if (providers[provider]) {
+        window.location.href = `/api/auth/${provider}`;
+        return;
+      }
+      const res = await fetch('/api/auth/demo', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ username: username.trim(), password }),
+        body: JSON.stringify({ provider }),
       });
       const data = await res.json();
       if (!res.ok) {
-        showToast(data.error || '管理员账号或密码错误');
+        showToast(data.error || '登录失败');
         return;
       }
-      onSuccess(data.token, data.username);
+      onDemoLogin(data.token, data.user);
       onClose();
     } catch {
       showToast('无法连接 Worker 后端，请使用 npm run cf:dev 启动');
     } finally {
-      setLoading(false);
+      setLoading('');
     }
   };
 
   return (
-    <ModalShell title="管理员登录" onClose={onClose}>
+    <ModalShell title="登录 NavGo" onClose={onClose}>
       <p style={{ margin: '0 0 16px', fontSize: 13.5, color: 'var(--sub)' }}>
-        当前为游客访问模式。登录管理员账号后可进入管理后台，并查看仅管理员可见的分类与站点。
+        收藏随你走，在每台设备接着用。登录后可同步快速访问、我的收藏及个人自定义分类。
       </p>
-      <form onSubmit={handleSubmit}>
-        <div className="field">
-          <label>管理员账号</label>
-          <input
-            type="text"
-            placeholder="admin"
-            value={username}
-            onChange={(e) => setUsername(e.target.value)}
-            required
-          />
-        </div>
-        <div className="field">
-          <label>管理员密码</label>
-          <input
-            type="password"
-            placeholder="请输入密码（默认 admin123）"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            required
-          />
-        </div>
-        <button type="submit" className="primary-btn" disabled={loading}>
-          {loading ? '登录中...' : '登录并进入后台'}
-        </button>
-      </form>
+      <button
+        type="button"
+        className="login-provider"
+        disabled={Boolean(loading)}
+        onClick={() => startLogin('github')}
+      >
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor">
+          <path d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0 1 12 6.844a9.59 9.59 0 0 1 2.504.337c1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.02 10.02 0 0 0 22 12.017C22 6.484 17.522 2 12 2Z" />
+        </svg>
+        <span>{loading === 'github' ? '正在跳转 GitHub...' : '使用 GitHub 登录'}</span>
+      </button>
+      <button
+        type="button"
+        className="login-provider"
+        disabled={Boolean(loading)}
+        onClick={() => startLogin('google')}
+      >
+        <img src="/google-color.svg" alt="" style={{ width: 18, height: 18 }} />
+        <span>{loading === 'google' ? '正在跳转 Google...' : '使用 Google 登录'}</span>
+      </button>
+      <p style={{ margin: '10px 0 0', fontSize: 12, color: 'var(--sub)', textAlign: 'center' }}>
+        未配置 OAuth 密钥时将自动使用本地云端演示账号同步数据。
+      </p>
+    </ModalShell>
+  );
+}
+
+export function SyncMergeModal({ localCount, cloudCount, onMerge, onUseCloud, onClose }) {
+  return (
+    <ModalShell title="同步云端收藏数据" onClose={onClose}>
+      <p style={{ margin: '0 0 16px', fontSize: 14, color: 'var(--sub)', lineHeight: 1.6 }}>
+        检测到本地浏览器（{localCount} 项收藏）与云端账号（{cloudCount} 项收藏）均有数据，请选择处理方式：
+      </p>
+      <button type="button" className="primary-btn" onClick={onMerge} style={{ marginBottom: 10 }}>
+        合并本地与云端数据（推荐）
+      </button>
+      <button type="button" className="ghost-btn" onClick={onUseCloud}>
+        仅使用云端数据（覆盖本地）
+      </button>
     </ModalShell>
   );
 }

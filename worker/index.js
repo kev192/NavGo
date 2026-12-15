@@ -14,6 +14,7 @@ const memoryStore = {
   recommendations: [],
   feedbacks: [],
   adminAuth: null,
+  users: {},
 };
 
 function json(data, status = 200) {
@@ -38,12 +39,17 @@ async function readStore(env, key, fallback) {
     }
     return fallback;
   }
+  if (key.startsWith('userData:')) {
+    return memoryStore.users[key] ?? fallback;
+  }
   return memoryStore[key] ?? fallback;
 }
 
 async function writeStore(env, key, value) {
   if (env.NAVI_KV) {
     await env.NAVI_KV.put(key, JSON.stringify(value));
+  } else if (key.startsWith('userData:')) {
+    memoryStore.users[key] = value;
   } else {
     memoryStore[key] = value;
   }
@@ -73,8 +79,7 @@ async function getSites(env) {
   return SITES;
 }
 
-async function signToken(username, secret) {
-  const payload = `${username}:${Math.floor(Date.now() / 1000)}`;
+async function hmacSign(payload, secret) {
   const key = await crypto.subtle.importKey(
     'raw',
     new TextEncoder().encode(secret),
@@ -83,29 +88,24 @@ async function signToken(username, secret) {
     ['sign']
   );
   const sig = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(payload));
-  const hex = Array.from(new Uint8Array(sig))
+  return Array.from(new Uint8Array(sig))
     .map((b) => b.toString(16).padStart(2, '0'))
     .join('');
+}
+
+async function signAdminToken(username, secret) {
+  const payload = `${username}:${Math.floor(Date.now() / 1000)}`;
+  const hex = await hmacSign(payload, secret);
   return `${payload}.${hex}`;
 }
 
-async function verifyToken(token, username, secret) {
+async function verifyAdminToken(token, username, secret) {
   if (!token || !token.includes('.')) return false;
   const idx = token.lastIndexOf('.');
   const payload = token.slice(0, idx);
   const hex = token.slice(idx + 1);
   if (!payload || !hex || !payload.startsWith(`${username}:`)) return false;
-  const key = await crypto.subtle.importKey(
-    'raw',
-    new TextEncoder().encode(secret),
-    { name: 'HMAC', hash: 'SHA-256' },
-    false,
-    ['sign']
-  );
-  const sig = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(payload));
-  const expected = Array.from(new Uint8Array(sig))
-    .map((b) => b.toString(16).padStart(2, '0'))
-    .join('');
+  const expected = await hmacSign(payload, secret);
   return hex === expected;
 }
 
@@ -114,7 +114,47 @@ async function isAdminRequest(request, env) {
   const token = auth.startsWith('Bearer ') ? auth.slice(7).trim() : '';
   if (!token) return false;
   const admin = await getAdminAuth(env);
-  return verifyToken(token, admin.username, admin.password);
+  return verifyAdminToken(token, admin.username, admin.password);
+}
+
+function toBase64Url(str) {
+  const bytes = new TextEncoder().encode(str);
+  let bin = '';
+  bytes.forEach((b) => {
+    bin += String.fromCharCode(b);
+  });
+  return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+function fromBase64Url(b64) {
+  const norm = b64.replace(/-/g, '+').replace(/_/g, '/');
+  const bin = atob(norm);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return new TextDecoder().decode(bytes);
+}
+
+async function signUserToken(userObj, env) {
+  const secret = env.USER_JWT_SECRET || env.ADMIN_PASSWORD || 'navgo-user-secret';
+  const payload = toBase64Url(JSON.stringify({ ...userObj, iat: Date.now() }));
+  const hex = await hmacSign(payload, secret);
+  return `${payload}.${hex}`;
+}
+
+async function verifyUserToken(request, env) {
+  const auth = request.headers.get('Authorization') || '';
+  const token = auth.startsWith('Bearer ') ? auth.slice(7).trim() : '';
+  if (!token || !token.includes('.')) return null;
+  const [payload, hex] = token.split('.');
+  if (!payload || !hex) return null;
+  const secret = env.USER_JWT_SECRET || env.ADMIN_PASSWORD || 'navgo-user-secret';
+  const expected = await hmacSign(payload, secret);
+  if (hex !== expected) return null;
+  try {
+    return JSON.parse(fromBase64Url(payload));
+  } catch {
+    return null;
+  }
 }
 
 export default {
@@ -137,7 +177,7 @@ export default {
       });
     }
 
-    // 公开：获取分类与站点列表（自动按游客可见性过滤）
+    // 公开：获取分类与站点列表
     if (pathname === '/api/sites' && method === 'GET') {
       const [allSites, allCategories, isAdmin] = await Promise.all([
         getSites(env),
@@ -160,7 +200,149 @@ export default {
       });
     }
 
-    // 公开：提交推荐网站
+    // ========== 普通用户登录与云端同步 ==========
+    if (pathname === '/api/auth/providers' && method === 'GET') {
+      return json({
+        github: Boolean(env.GITHUB_CLIENT_ID && env.GITHUB_CLIENT_SECRET),
+        google: Boolean(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET),
+      });
+    }
+
+    if (pathname === '/api/auth/github' && method === 'GET') {
+      if (!env.GITHUB_CLIENT_ID) {
+        return json({ error: '未配置 GITHUB_CLIENT_ID' }, 400);
+      }
+      const redirectUri = `${url.origin}/api/auth/callback/github`;
+      const ghUrl = `https://github.com/login/oauth/authorize?client_id=${encodeURIComponent(
+        env.GITHUB_CLIENT_ID
+      )}&redirect_uri=${encodeURIComponent(redirectUri)}&scope=read:user`;
+      return Response.redirect(ghUrl, 302);
+    }
+
+    if (pathname === '/api/auth/callback/github' && method === 'GET') {
+      const code = url.searchParams.get('code');
+      if (!code || !env.GITHUB_CLIENT_ID || !env.GITHUB_CLIENT_SECRET) {
+        return Response.redirect(`${url.origin}/#auth_error=github_failed`, 302);
+      }
+      const tokenRes = await fetch('https://github.com/login/oauth/access_token', {
+        method: 'POST',
+        headers: {
+          Accept: 'application/json',
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          client_id: env.GITHUB_CLIENT_ID,
+          client_secret: env.GITHUB_CLIENT_SECRET,
+          code,
+        }),
+      });
+      const tokenData = await tokenRes.json();
+      if (!tokenData.access_token) {
+        return Response.redirect(`${url.origin}/#auth_error=github_token`, 302);
+      }
+      const userRes = await fetch('https://api.github.com/user', {
+        headers: {
+          Authorization: `Bearer ${tokenData.access_token}`,
+          'User-Agent': 'NavGo-Worker',
+        },
+      });
+      const ghUser = await userRes.json();
+      const userObj = {
+        id: `github:${ghUser.id}`,
+        provider: 'github',
+        name: ghUser.name || ghUser.login || 'GitHub 用户',
+        avatar: ghUser.avatar_url || '',
+      };
+      const jwt = await signUserToken(userObj, env);
+      return Response.redirect(`${url.origin}/#auth_token=${encodeURIComponent(jwt)}`, 302);
+    }
+
+    if (pathname === '/api/auth/google' && method === 'GET') {
+      if (!env.GOOGLE_CLIENT_ID) {
+        return json({ error: '未配置 GOOGLE_CLIENT_ID' }, 400);
+      }
+      const redirectUri = `${url.origin}/api/auth/callback/google`;
+      const gUrl = `https://accounts.google.com/o/oauth2/v2/auth?client_id=${encodeURIComponent(
+        env.GOOGLE_CLIENT_ID
+      )}&redirect_uri=${encodeURIComponent(
+        redirectUri
+      )}&response_type=code&scope=${encodeURIComponent('openid profile email')}`;
+      return Response.redirect(gUrl, 302);
+    }
+
+    if (pathname === '/api/auth/callback/google' && method === 'GET') {
+      const code = url.searchParams.get('code');
+      if (!code || !env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET) {
+        return Response.redirect(`${url.origin}/#auth_error=google_failed`, 302);
+      }
+      const redirectUri = `${url.origin}/api/auth/callback/google`;
+      const tokenRes = await fetch('https://oauth2.googleapis.com/token', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({
+          code,
+          client_id: env.GOOGLE_CLIENT_ID,
+          client_secret: env.GOOGLE_CLIENT_SECRET,
+          redirect_uri: redirectUri,
+          grant_type: 'authorization_code',
+        }),
+      });
+      const tokenData = await tokenRes.json();
+      if (!tokenData.access_token) {
+        return Response.redirect(`${url.origin}/#auth_error=google_token`, 302);
+      }
+      const userRes = await fetch('https://www.googleapis.com/oauth2/v2/userinfo', {
+        headers: { Authorization: `Bearer ${tokenData.access_token}` },
+      });
+      const gUser = await userRes.json();
+      const userObj = {
+        id: `google:${gUser.id}`,
+        provider: 'google',
+        name: gUser.name || gUser.email || 'Google 用户',
+        avatar: gUser.picture || '',
+      };
+      const jwt = await signUserToken(userObj, env);
+      return Response.redirect(`${url.origin}/#auth_token=${encodeURIComponent(jwt)}`, 302);
+    }
+
+    // 演示/快捷登录（当未配置 OAuth App 密钥时使用）
+    if (pathname === '/api/auth/demo' && method === 'POST') {
+      const body = await request.json().catch(() => null);
+      const provider = body?.provider === 'google' ? 'google' : 'github';
+      const userObj = {
+        id: `${provider}:demo-user`,
+        provider,
+        name: provider === 'google' ? 'Google 用户' : 'GitHub 用户',
+        avatar: '',
+      };
+      const token = await signUserToken(userObj, env);
+      return json({ ok: true, token, user: userObj });
+    }
+
+    // 获取当前用户云端收藏与自定义分类
+    if (pathname === '/api/user/data' && method === 'GET') {
+      const user = await verifyUserToken(request, env);
+      if (!user) return json({ error: '未登录' }, 401);
+      const data = await readStore(env, `userData:${user.id}`, null);
+      return json({ ok: true, user, data });
+    }
+
+    // 保存当前用户云端收藏与自定义分类
+    if (pathname === '/api/user/data' && method === 'PUT') {
+      const user = await verifyUserToken(request, env);
+      if (!user) return json({ error: '未登录' }, 401);
+      const body = await request.json().catch(() => null);
+      const payload = {
+        favorites: Array.isArray(body?.favorites) ? body.favorites : [],
+        customSites: Array.isArray(body?.customSites) ? body.customSites : [],
+        customCategories: Array.isArray(body?.customCategories) ? body.customCategories : [],
+        updatedAt: new Date().toISOString(),
+      };
+      await writeStore(env, `userData:${user.id}`, payload);
+      return json({ ok: true, data: payload });
+    }
+
+    // ========== 公开投稿与反馈 ==========
     if (pathname === '/api/recommend' && method === 'POST') {
       const body = await request.json().catch(() => null);
       if (!body?.name || !body?.url) {
@@ -180,7 +362,6 @@ export default {
       return json({ ok: true, item }, 201);
     }
 
-    // 公开：提交意见反馈
     if (pathname === '/api/feedback' && method === 'POST') {
       const body = await request.json().catch(() => null);
       if (!body?.content) {
@@ -198,7 +379,7 @@ export default {
       return json({ ok: true, item }, 201);
     }
 
-    // 后台：管理员登录
+    // ========== 管理员后台 ==========
     if (pathname === '/api/admin/login' && method === 'POST') {
       const body = await request.json().catch(() => null);
       const admin = await getAdminAuth(env);
@@ -206,11 +387,10 @@ export default {
       if (inputUser !== admin.username || !body?.password || body.password !== admin.password) {
         return json({ error: '管理员账号或密码错误' }, 401);
       }
-      const token = await signToken(admin.username, admin.password);
+      const token = await signAdminToken(admin.username, admin.password);
       return json({ ok: true, token, username: admin.username });
     }
 
-    // 以下 /api/admin/* 均需管理员鉴权
     if (pathname.startsWith('/api/admin/')) {
       const ok = await isAdminRequest(request, env);
       if (!ok) {
@@ -235,7 +415,6 @@ export default {
         });
       }
 
-      // 修改管理员账号密码
       if (pathname === '/api/admin/account' && method === 'POST') {
         const body = await request.json().catch(() => null);
         const admin = await getAdminAuth(env);
@@ -251,11 +430,10 @@ export default {
           return json({ error: '新密码长度至少 4 位' }, 400);
         }
         await writeStore(env, 'adminAuth', { username: nextUser, password: nextPass });
-        const token = await signToken(nextUser, nextPass);
+        const token = await signAdminToken(nextUser, nextPass);
         return json({ ok: true, token, username: nextUser });
       }
 
-      // 分类管理：排序
       if (pathname === '/api/admin/categories/reorder' && method === 'POST') {
         const body = await request.json().catch(() => null);
         const orderedIds = Array.isArray(body?.orderedIds) ? body.orderedIds : [];
@@ -276,7 +454,6 @@ export default {
         return json({ ok: true, categories: reordered });
       }
 
-      // 分类管理：新增
       if (pathname === '/api/admin/categories' && method === 'POST') {
         const body = await request.json().catch(() => null);
         const name = String(body?.name || '').trim();
@@ -298,7 +475,6 @@ export default {
         return json({ ok: true, category: newCat }, 201);
       }
 
-      // 分类管理：编辑 / 删除
       const catMatch = pathname.match(/^\/api\/admin\/categories\/([^/]+)$/);
       if (catMatch) {
         const catId = decodeURIComponent(catMatch[1]);
@@ -323,7 +499,6 @@ export default {
               : c
           );
           await writeStore(env, 'categories', next);
-          // 若修改了分类名，同步更新站点中的 category
           if (nextName !== target.name) {
             const sites = await getSites(env);
             await writeStore(
@@ -344,7 +519,6 @@ export default {
         }
       }
 
-      // 新增站点
       if (pathname === '/api/admin/sites' && method === 'POST') {
         const body = await request.json().catch(() => null);
         if (!body?.name || !body?.url) {
@@ -370,7 +544,6 @@ export default {
         return json({ ok: true, site: newSite }, 201);
       }
 
-      // 更新/删除站点
       const siteMatch = pathname.match(/^\/api\/admin\/sites\/([^/]+)$/);
       if (siteMatch) {
         const targetId = decodeURIComponent(siteMatch[1]);
@@ -408,7 +581,6 @@ export default {
         }
       }
 
-      // 审核通过推荐站点
       const approveMatch = pathname.match(/^\/api\/admin\/recommendations\/([^/]+)\/approve$/);
       if (approveMatch && method === 'POST') {
         const recId = decodeURIComponent(approveMatch[1]);
@@ -435,7 +607,6 @@ export default {
         return json({ ok: true, site: newSite });
       }
 
-      // 驳回/删除推荐
       const recMatch = pathname.match(/^\/api\/admin\/recommendations\/([^/]+)$/);
       if (recMatch && method === 'DELETE') {
         const recId = decodeURIComponent(recMatch[1]);
@@ -448,7 +619,6 @@ export default {
         return json({ ok: true });
       }
 
-      // 处理/删除反馈
       const fbMatch = pathname.match(/^\/api\/admin\/feedbacks\/([^/]+)$/);
       if (fbMatch) {
         const fbId = decodeURIComponent(fbMatch[1]);

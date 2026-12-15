@@ -13,7 +13,9 @@
     "ADMIN_USERNAME": "admin",
     "ADMIN_PASSWORD": "admin123"
   }
-  // 如需在 Cloudflare 生产环境持久化后台修改，请取消下方注释并填入你的 KV Namespace ID：
+  // 生产环境可在 Cloudflare Dashboard -> Variables and Secrets 中配置以下 OAuth 密钥：
+  // GITHUB_CLIENT_ID, GITHUB_CLIENT_SECRET, GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, USER_JWT_SECRET
+  // 如需持久化存储，请取消下方注释并填入你的 KV Namespace ID：
   // ,"kv_namespaces": [
   //   { "binding": "NAVI_KV", "id": "YOUR_KV_NAMESPACE_ID" }
   // ]
