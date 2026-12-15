@@ -3,10 +3,9 @@ import {
   ArrowDown,
   ArrowLeft,
   ArrowUp,
+  ArrowUpToLine,
   Check,
   ExternalLink,
-  Eye,
-  EyeOff,
   FolderOpen,
   Lock,
   LogOut,
@@ -94,9 +93,6 @@ function AdminSiteModal({ initial, categoryNames, onSave, onClose }) {
 
 function AdminCategoryModal({ initial, onSave, onClose }) {
   const [name, setName] = useState(initial?.name || '');
-  const [guestVisible, setGuestVisible] = useState(
-    initial ? initial.guestVisible !== false : true
-  );
 
   const handleSubmit = (e) => {
     e.preventDefault();
@@ -104,7 +100,6 @@ function AdminCategoryModal({ initial, onSave, onClose }) {
     onSave({
       id: initial?.id,
       name: name.trim(),
-      guestVisible,
     });
   };
 
@@ -128,14 +123,6 @@ function AdminCategoryModal({ initial, onSave, onClose }) {
               required
             />
           </div>
-          <label className="check-row" style={{ marginBottom: 18 }}>
-            <input
-              type="checkbox"
-              checked={guestVisible}
-              onChange={(e) => setGuestVisible(e.target.checked)}
-            />
-            <span>游客可见（关闭后仅管理员登录后可见）</span>
-          </label>
           <button type="submit" className="primary-btn">
             保存
           </button>
@@ -270,6 +257,7 @@ export default function AdminPage({
   const [editingSite, setEditingSite] = useState(null);
   const [editingCategory, setEditingCategory] = useState(null);
   const [userDetail, setUserDetail] = useState(null);
+  const [dragSiteId, setDragSiteId] = useState(null);
 
   // 修改管理员账号密码表单
   const [currentPassword, setCurrentPassword] = useState('');
@@ -367,6 +355,59 @@ export default function AdminPage({
     }
   };
 
+  const persistSiteOrder = async (nextSites) => {
+    setSites(nextSites);
+    const res = await authFetch('/api/admin/sites/reorder', {
+      method: 'POST',
+      body: JSON.stringify({ orderedIds: nextSites.map((s) => s.id) }),
+    });
+    if (res?.ok) {
+      showToast('站点排序已更新（前台精选与探索将同步生效）');
+    }
+  };
+
+  const handleMoveSite = (siteId, action) => {
+    const idx = sites.findIndex((s) => s.id === siteId);
+    if (idx === -1) return;
+    const next = [...sites];
+
+    if (action === 'top') {
+      const [moved] = next.splice(idx, 1);
+      next.unshift(moved);
+      persistSiteOrder(next);
+      return;
+    }
+
+    const delta = action === 'up' ? -1 : 1;
+    // 若在筛选分类中，找同分类的上/下一个站点交换位置；在全部时直接相邻交换
+    let targetIdx = idx + delta;
+    if (catFilter !== '全部') {
+      while (
+        targetIdx >= 0 &&
+        targetIdx < next.length &&
+        next[targetIdx].category !== catFilter
+      ) {
+        targetIdx += delta;
+      }
+    }
+    if (targetIdx < 0 || targetIdx >= next.length) return;
+    const [moved] = next.splice(idx, 1);
+    next.splice(targetIdx, 0, moved);
+    persistSiteOrder(next);
+  };
+
+  const handleDropSite = (targetId) => {
+    if (!dragSiteId || dragSiteId === targetId) return;
+    const fromIdx = sites.findIndex((s) => s.id === dragSiteId);
+    const toIdx = sites.findIndex((s) => s.id === targetId);
+    if (fromIdx === -1 || toIdx === -1) return;
+    const next = [...sites];
+    const [moved] = next.splice(fromIdx, 1);
+    next.splice(toIdx, 0, moved);
+    setDragSiteId(null);
+    persistSiteOrder(next);
+  };
+
   const handleDeleteSite = async (id) => {
     const res = await authFetch(`/api/admin/sites/${encodeURIComponent(id)}`, {
       method: 'DELETE',
@@ -395,17 +436,6 @@ export default function AdminPage({
     showToast(isEdit ? '分类已更新' : '分类已新增');
     setEditingCategory(null);
     fetchOverview();
-  };
-
-  const handleToggleCatVisible = async (cat) => {
-    const res = await authFetch(`/api/admin/categories/${encodeURIComponent(cat.id)}`, {
-      method: 'PUT',
-      body: JSON.stringify({ guestVisible: cat.guestVisible === false }),
-    });
-    if (res?.ok) {
-      showToast(cat.guestVisible === false ? '已设为游客可见' : '已设为仅管理员可见');
-      fetchOverview();
-    }
   };
 
   const handleMoveCategory = async (index, delta) => {
@@ -703,8 +733,33 @@ export default function AdminPage({
           </div>
 
           <div className="admin-list">
-            {filteredSites.map((site) => (
-              <div key={site.id} className="admin-row">
+            {filteredSites.map((site, fIdx) => (
+              <div
+                key={site.id}
+                className="admin-row"
+                draggable={!search.trim()}
+                onDragStart={() => setDragSiteId(site.id)}
+                onDragOver={(e) => {
+                  if (!search.trim()) e.preventDefault();
+                }}
+                onDrop={() => handleDropSite(site.id)}
+                onDragEnd={() => setDragSiteId(null)}
+                style={{
+                  opacity: dragSiteId === site.id ? 0.5 : 1,
+                  cursor: search.trim() ? 'default' : 'grab',
+                }}
+              >
+                <span
+                  style={{
+                    width: 30,
+                    textAlign: 'center',
+                    fontSize: 12,
+                    color: 'var(--sub)',
+                    fontWeight: 600,
+                  }}
+                >
+                  #{fIdx + 1}
+                </span>
                 <SiteIcon site={site} />
                 <div className="admin-row-info">
                   <b>
@@ -717,6 +772,33 @@ export default function AdminPage({
                   </a>
                 </div>
                 <div className="admin-row-actions">
+                  <button
+                    type="button"
+                    className="icon-btn"
+                    disabled={fIdx === 0}
+                    onClick={() => handleMoveSite(site.id, 'top')}
+                    title="置顶"
+                  >
+                    <ArrowUpToLine size={15} />
+                  </button>
+                  <button
+                    type="button"
+                    className="icon-btn"
+                    disabled={fIdx === 0}
+                    onClick={() => handleMoveSite(site.id, 'up')}
+                    title="上移"
+                  >
+                    <ArrowUp size={15} />
+                  </button>
+                  <button
+                    type="button"
+                    className="icon-btn"
+                    disabled={fIdx === filteredSites.length - 1}
+                    onClick={() => handleMoveSite(site.id, 'down')}
+                    title="下移"
+                  >
+                    <ArrowDown size={15} />
+                  </button>
                   <button type="button" className="icon-btn" onClick={() => setEditingSite(site)} title="编辑">
                     <Pencil size={15} />
                   </button>
@@ -742,7 +824,6 @@ export default function AdminPage({
           <div className="admin-list">
             {categories.map((cat, idx) => {
               const count = sites.filter((s) => s.category === cat.name).length;
-              const isVisible = cat.guestVisible !== false;
               return (
                 <div key={cat.id} className="admin-row">
                   <span
@@ -760,16 +841,6 @@ export default function AdminPage({
                     <b>
                       {cat.name}
                       <span className="cat-pill">{count} 个站点</span>
-                      <span
-                        className="cat-pill"
-                        style={
-                          isVisible
-                            ? undefined
-                            : { background: '#fee2e2', color: '#dc2626' }
-                        }
-                      >
-                        {isVisible ? '游客可见' : '仅管理员可见'}
-                      </span>
                     </b>
                   </div>
                   <div className="admin-row-actions">
@@ -790,14 +861,6 @@ export default function AdminPage({
                       title="下移"
                     >
                       <ArrowDown size={15} />
-                    </button>
-                    <button
-                      type="button"
-                      className="icon-btn"
-                      onClick={() => handleToggleCatVisible(cat)}
-                      title={isVisible ? '设为仅管理员可见' : '设为游客可见'}
-                    >
-                      {isVisible ? <Eye size={15} /> : <EyeOff size={15} />}
                     </button>
                     <button
                       type="button"

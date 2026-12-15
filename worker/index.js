@@ -208,26 +208,16 @@ export default {
       });
     }
 
-    // 公开：获取分类与站点列表
+    // 公开：获取分类与站点列表（默认均为游客可见）
     if (pathname === '/api/sites' && method === 'GET') {
-      const [allSites, allCategories, isAdmin] = await Promise.all([
+      const [allSites, allCategories] = await Promise.all([
         getSites(env),
         getCategories(env),
-        isAdminRequest(request, env),
       ]);
 
-      const visibleCategories = isAdmin
-        ? allCategories
-        : allCategories.filter((c) => c.guestVisible !== false);
-      const visibleNames = new Set(visibleCategories.map((c) => c.name));
-      const visibleSites = isAdmin
-        ? allSites
-        : allSites.filter((s) => visibleNames.has(s.category));
-
       return json({
-        isAdmin,
-        categories: visibleCategories,
-        sites: visibleSites,
+        categories: allCategories,
+        sites: allSites,
       });
     }
 
@@ -362,13 +352,14 @@ export default {
       return json({ ok: true, user, data });
     }
 
-    // 保存当前用户云端收藏与自定义分类
+    // 保存当前用户云端收藏、快速访问与自定义分类
     if (pathname === '/api/user/data' && method === 'PUT') {
       const user = await verifyUserToken(request, env);
       if (!user) return json({ error: '未登录' }, 401);
       await upsertUserIndex(env, user);
       const body = await request.json().catch(() => null);
       const payload = {
+        quickIds: Array.isArray(body?.quickIds) ? body.quickIds : null,
         favorites: Array.isArray(body?.favorites) ? body.favorites : [],
         customSites: Array.isArray(body?.customSites) ? body.customSites : [],
         customCategories: Array.isArray(body?.customCategories) ? body.customCategories : [],
@@ -609,6 +600,26 @@ export default {
           await writeStore(env, 'categories', next);
           return json({ ok: true });
         }
+      }
+
+      if (pathname === '/api/admin/sites/reorder' && method === 'POST') {
+        const body = await request.json().catch(() => null);
+        const orderedIds = Array.isArray(body?.orderedIds) ? body.orderedIds : [];
+        const sites = await getSites(env);
+        const map = new Map(sites.map((s) => [s.id, s]));
+        const reordered = [];
+        orderedIds.forEach((id) => {
+          const item = map.get(id);
+          if (item) {
+            reordered.push(item);
+            map.delete(id);
+          }
+        });
+        for (const rest of map.values()) {
+          reordered.push(rest);
+        }
+        await writeStore(env, 'sites', reordered);
+        return json({ ok: true, sites: reordered });
       }
 
       if (pathname === '/api/admin/sites' && method === 'POST') {

@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
-import { X } from 'lucide-react';
+import { Search, X } from 'lucide-react';
 import { CATEGORIES } from '../data/sites';
+import SiteIcon from './SiteIcon';
 
 function ModalShell({ title, onClose, children }) {
   return (
@@ -101,25 +102,17 @@ export function SettingsModal({
   );
 }
 
-export function AddShortcutModal({
-  title = '添加快速访问',
-  categories,
+export function AddFavoriteModal({
   customCategories = [],
-  allowCustomCategory = true,
   onAdd,
   onClose,
 }) {
-  const defaultCats =
-    categories && categories.length > 0
-      ? categories
-      : CATEGORIES.filter((c) => c !== '全部');
-  const mergedOptions = Array.from(new Set([...defaultCats, ...customCategories]));
-
   const [name, setName] = useState('');
   const [url, setUrl] = useState('');
-  const [creatingCat, setCreatingCat] = useState(false);
-  const [category, setCategory] = useState(mergedOptions[0] || '工具');
+  const [creatingCat, setCreatingCat] = useState(customCategories.length === 0);
+  const [category, setCategory] = useState(customCategories[0] || '');
   const [customCatName, setCustomCatName] = useState('');
+  const [tagsInput, setTagsInput] = useState('');
   const [desc, setDesc] = useState('');
 
   const handleSubmit = (e) => {
@@ -130,21 +123,24 @@ export function AddShortcutModal({
     if (!/^https?:\/\//i.test(trimmedUrl)) {
       trimmedUrl = `https://${trimmedUrl}`;
     }
-    const finalCat = creatingCat ? customCatName.trim() || '自定义' : category;
-    const isCustomCategory =
-      !defaultCats.includes(finalCat);
+    const finalCat = (creatingCat ? customCatName : category).trim() || '我的收藏';
+    const tags = tagsInput
+      .split(/[,，\s]+/)
+      .map((t) => t.trim())
+      .filter(Boolean);
+
     onAdd({
       name: trimmedName,
       url: trimmedUrl,
       category: finalCat,
-      isCustomCategory,
-      desc: desc.trim() || '自定义收藏网站',
+      tags,
+      desc: desc.trim() || '个人收藏网站',
     });
     onClose();
   };
 
   return (
-    <ModalShell title={title} onClose={onClose}>
+    <ModalShell title="添加收藏网站" onClose={onClose}>
       <form onSubmit={handleSubmit}>
         <div className="field">
           <label>网站名称</label>
@@ -168,34 +164,43 @@ export function AddShortcutModal({
         </div>
         <div className="field">
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
-            <label style={{ margin: 0 }}>分类</label>
-            {allowCustomCategory && (
+            <label style={{ margin: 0 }}>自建分类</label>
+            {customCategories.length > 0 && (
               <button
                 type="button"
                 style={{ fontSize: 12, color: 'var(--blue)', fontWeight: 500 }}
                 onClick={() => setCreatingCat((v) => !v)}
               >
-                {creatingCat ? '选择已有分类' : '+ 新建私有分类'}
+                {creatingCat ? '选择已有自建分类' : '+ 新建分类'}
               </button>
             )}
           </div>
-          {creatingCat ? (
+          {creatingCat || customCategories.length === 0 ? (
             <input
               type="text"
-              placeholder="输入新分类名称（仅登录后在我的收藏中显示）"
+              placeholder="输入分类名称（例如：常用工具）"
               value={customCatName}
               onChange={(e) => setCustomCatName(e.target.value)}
               required
             />
           ) : (
             <select value={category} onChange={(e) => setCategory(e.target.value)}>
-              {mergedOptions.map((c) => (
+              {customCategories.map((c) => (
                 <option key={c} value={c}>
                   {c}
                 </option>
               ))}
             </select>
           )}
+        </div>
+        <div className="field">
+          <label>标签（逗号或空格分隔，可选）</label>
+          <input
+            type="text"
+            placeholder="例如：AI, 写作"
+            value={tagsInput}
+            onChange={(e) => setTagsInput(e.target.value)}
+          />
         </div>
         <div className="field">
           <label>简介（可选）</label>
@@ -207,10 +212,140 @@ export function AddShortcutModal({
           />
         </div>
         <button type="submit" className="primary-btn">
-          保存
+          保存到我的收藏
         </button>
       </form>
     </ModalShell>
+  );
+}
+
+export function QuickAccessPickerModal({
+  title = '添加快速访问',
+  exploreSites = [],
+  exploreCategories = [],
+  favoriteSites = [],
+  favoriteCategories = [],
+  existingQuickIds = [],
+  onSelect,
+  onClose,
+}) {
+  const [source, setSource] = useState('explore'); // 'explore' | 'favorites'
+  const [cat, setCat] = useState('全部');
+  const [kw, setKw] = useState('');
+
+  const curSites = source === 'explore' ? exploreSites : favoriteSites;
+  const curCats =
+    source === 'explore'
+      ? ['全部', ...exploreCategories]
+      : ['全部', ...favoriteCategories];
+
+  const filtered = curSites.filter((s) => {
+    if (cat !== '全部' && s.category !== cat) return false;
+    if (kw.trim()) {
+      const q = kw.trim().toLowerCase();
+      return (
+        s.name.toLowerCase().includes(q) ||
+        s.url.toLowerCase().includes(q) ||
+        s.desc?.toLowerCase().includes(q)
+      );
+    }
+    return true;
+  });
+
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <div className="modal-box" style={{ maxWidth: 520 }} onClick={(e) => e.stopPropagation()}>
+        <div className="modal-head">
+          <h3>{title}</h3>
+          <button type="button" className="modal-close" onClick={onClose} aria-label="关闭">
+            <X size={18} />
+          </button>
+        </div>
+
+        <div className="segmented" style={{ gridTemplateColumns: '1fr 1fr' }}>
+          <button
+            type="button"
+            className={source === 'explore' ? 'on' : ''}
+            onClick={() => {
+              setSource('explore');
+              setCat('全部');
+            }}
+          >
+            从「探索」选择 ({exploreSites.length})
+          </button>
+          <button
+            type="button"
+            className={source === 'favorites' ? 'on' : ''}
+            onClick={() => {
+              setSource('favorites');
+              setCat('全部');
+            }}
+          >
+            从「我的收藏」选择 ({favoriteSites.length})
+          </button>
+        </div>
+
+        <div style={{ display: 'flex', gap: 8, marginBottom: 12 }}>
+          <div className="inner-search" style={{ flex: 1, height: 38, padding: '0 12px' }}>
+            <Search size={15} style={{ color: 'var(--sub)' }} />
+            <input
+              type="text"
+              placeholder="搜索网站名称或网址"
+              value={kw}
+              onChange={(e) => setKw(e.target.value)}
+            />
+          </div>
+          <select
+            value={cat}
+            onChange={(e) => setCat(e.target.value)}
+            className="admin-select"
+            style={{ height: 38 }}
+          >
+            {curCats.map((c) => (
+              <option key={c} value={c}>
+                {c}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div className="admin-list" style={{ maxHeight: 340, overflowY: 'auto' }}>
+          {filtered.length === 0 ? (
+            <div className="empty-state" style={{ padding: '28px 16px' }}>
+              {source === 'favorites' && favoriteSites.length === 0
+                ? '「我的收藏」暂无网站，请先去添加或收藏网站。'
+                : '没有匹配的网站'}
+            </div>
+          ) : (
+            filtered.map((site) => {
+              const alreadyAdded = existingQuickIds.includes(site.id);
+              return (
+                <button
+                  key={site.id}
+                  type="button"
+                  className="admin-row"
+                  style={{ width: '100%', textAlign: 'left', cursor: 'pointer' }}
+                  onClick={() => {
+                    onSelect(site);
+                    onClose();
+                  }}
+                >
+                  <SiteIcon site={site} />
+                  <div className="admin-row-info">
+                    <b>
+                      {site.name}
+                      <span className="cat-pill">{site.category}</span>
+                      {alreadyAdded && <span className="cat-pill">已在快捷栏</span>}
+                    </b>
+                    <small>{site.desc}</small>
+                  </div>
+                </button>
+              );
+            })
+          )}
+        </div>
+      </div>
+    </div>
   );
 }
 
