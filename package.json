@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "vite build",
     "cf:dev": "npm run build && wrangler dev --ip 127.0.0.1 --port 8787",
-    "cf:deploy": "npm run build && wrangler deploy",
+    "cf:deploy": "npm run build && npx wrangler deploy",
     "lint": "oxlint",
     "preview": "vite preview"
   },
