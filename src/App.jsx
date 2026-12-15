@@ -165,17 +165,18 @@ export default function App() {
   // 系统预设分类（用于首页精选网站 & 探索页）
   const presetCategories = useMemo(() => ['全部', ...serverCategories], [serverCategories]);
 
-  // 我的收藏页面站点（严格来自用户收藏或自建网站，默认为空）
-  const myFavoriteSites = useMemo(
-    () => favoriteIds.map((id) => allSites.find((s) => s.id === id)).filter(Boolean),
-    [favoriteIds, allSites]
-  );
+  // 我的收藏页面站点（未登录默认为空白，仅在登录状态下展示云端收藏）
+  const myFavoriteSites = useMemo(() => {
+    if (!userProfile) return [];
+    return favoriteIds.map((id) => allSites.find((s) => s.id === id)).filter(Boolean);
+  }, [userProfile, favoriteIds, allSites]);
 
-  // 我的收藏页面左侧分类（不显示未收藏的系统默认分类，只显示用户自建分类 + 已收藏站点的分类）
+  // 我的收藏页面左侧分类（未登录时仅显示「全部」）
   const favoritesCategoryNames = useMemo(() => {
+    if (!userProfile) return [];
     const fromFavs = myFavoriteSites.map((s) => s.category).filter(Boolean);
     return Array.from(new Set([...customCategories, ...fromFavs]));
-  }, [customCategories, myFavoriteSites]);
+  }, [userProfile, customCategories, myFavoriteSites]);
 
   const favoritesSideCategories = useMemo(
     () => ['全部', ...favoritesCategoryNames],
@@ -511,8 +512,13 @@ export default function App() {
     return list;
   }, [browseCategorySites, browseTag, browseQuery]);
 
-  // 星标收藏/取消收藏（已收藏时弹出确认框，防止误删）
+  // 星标收藏/取消收藏（必须先登录；已收藏时弹出确认框，防止误删）
   const toggleFavorite = (site) => {
+    if (!userProfile) {
+      showToast('请先登录后再收藏网站');
+      setModal('userLogin');
+      return;
+    }
     const id = typeof site === 'string' ? site : site?.id;
     if (!id) return;
     if (favoriteIds.includes(id)) {
@@ -682,6 +688,10 @@ export default function App() {
     setUserToken('');
     setUserProfile(null);
     syncReadyRef.current = false;
+    setFavoriteIds([]);
+    setCustomSites([]);
+    setCustomCategories([]);
+    setBrowseCategory('全部');
     showToast('已退出登录');
   };
 
@@ -1123,7 +1133,7 @@ export default function App() {
 
               <div className="cards">
                 {homeFeaturedSites.map((site) => {
-                  const starred = favoriteIds.includes(site.id);
+                  const starred = Boolean(userProfile) && favoriteIds.includes(site.id);
                   return (
                     <article key={site.id} className="card">
                       <a
@@ -1195,7 +1205,14 @@ export default function App() {
                   <button
                     type="button"
                     className="row-action"
-                    onClick={() => setModal('addFavorite')}
+                    onClick={() => {
+                      if (!userProfile) {
+                        showToast('请先登录后再添加收藏');
+                        setModal('userLogin');
+                        return;
+                      }
+                      setModal('addFavorite');
+                    }}
                   >
                     <span>添加收藏</span>
                     <Plus size={14} />
@@ -1239,7 +1256,7 @@ export default function App() {
                   {filteredBrowseSites.length > 0 ? (
                     <div className="cards">
                       {filteredBrowseSites.map((site) => {
-                        const starred = favoriteIds.includes(site.id);
+                        const starred = Boolean(userProfile) && favoriteIds.includes(site.id);
                         return (
                           <article key={site.id} className="card">
                             <a
@@ -1271,7 +1288,9 @@ export default function App() {
                       <Star size={28} style={{ opacity: 0.45 }} />
                       <p>
                         {view === 'favorites'
-                          ? '「我的收藏」目前为空。你可以点击右上角「添加收藏」自建网站与分类标签，或在「探索」中点亮星标收藏。'
+                          ? userProfile
+                            ? '「我的收藏」目前为空。你可以点击右上角「添加收藏」自建网站与分类标签，或在「探索」中点亮星标收藏。'
+                            : '「我的收藏」需要登录后使用，登录后可添加网站、自建分类标签并跨设备同步。'
                           : '没有找到匹配的网站，换个关键词或分类试试。'}
                       </p>
                       {view === 'favorites' && (
@@ -1280,9 +1299,15 @@ export default function App() {
                             type="button"
                             className="primary-btn"
                             style={{ width: 140 }}
-                            onClick={() => setModal('addFavorite')}
+                            onClick={() => {
+                              if (!userProfile) {
+                                setModal('userLogin');
+                                return;
+                              }
+                              setModal('addFavorite');
+                            }}
                           >
-                            添加收藏
+                            {userProfile ? '添加收藏' : '登录并添加'}
                           </button>
                           <button
                             type="button"
