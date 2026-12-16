@@ -81,11 +81,19 @@ function getOrCreateDailyQuoteIdx(date) {
 
 const ADMIN_TOKEN_KEY = 'navi_admin_token';
 const USER_TOKEN_KEY = 'navi_user_token';
+const USER_CACHE_KEY = 'navi_user_cache';
 const LOCAL_QUICK_KEY = 'navi_quick_ids_local';
 const LOCAL_FAVS_KEY = 'navi_favorites_local';
 const LOCAL_CUSTOM_SITES_KEY = 'navi_custom_sites_local';
 const LOCAL_CUSTOM_CATS_KEY = 'navi_custom_categories_local';
 const SYNCED_USERS_KEY = 'navi_synced_users_v3';
+
+function getBootstrapData() {
+  if (typeof window !== 'undefined' && window.__NAVI_BOOTSTRAP__) {
+    return window.__NAVI_BOOTSTRAP__;
+  }
+  return null;
+}
 
 function getUserSyncChoice(userId) {
   try {
@@ -109,11 +117,17 @@ export default function App() {
   const [view, setView] = useState(() =>
     typeof window !== 'undefined' && window.location.pathname === '/admin' ? 'admin' : 'home'
   );
-  const [serverSites, setServerSites] = useState(SITES);
+  const boot = getBootstrapData();
+  const [serverSites, setServerSites] = useState(() =>
+    Array.isArray(boot?.sites) && boot.sites.length > 0 ? boot.sites : SITES
+  );
   const [serverCategories, setServerCategories] = useState(() =>
-    CATEGORIES.filter((c) => c !== '全部')
+    Array.isArray(boot?.categories) && boot.categories.length > 0
+      ? boot.categories.map((c) => c.name)
+      : CATEGORIES.filter((c) => c !== '全部')
   );
   const [siteConfig, setSiteConfig] = useState(() => {
+    if (boot?.siteConfig) return boot.siteConfig;
     if (typeof window !== 'undefined' && window.__NAVI_SITE_CONFIG__) {
       return window.__NAVI_SITE_CONFIG__;
     }
@@ -122,7 +136,7 @@ export default function App() {
       siteTitle: 'NavGo · 你的浏览器起始页',
     });
   });
-  const [turnstileSiteKey, setTurnstileSiteKey] = useState('');
+  const [turnstileSiteKey, setTurnstileSiteKey] = useState(() => boot?.turnstileSiteKey || '');
   const [tagsExpanded, setTagsExpanded] = useState(false);
   const [tagsOverflow, setTagsOverflow] = useState(false);
 
@@ -148,7 +162,8 @@ export default function App() {
     const saved = readStorage(LOCAL_QUICK_KEY, null);
     if (Array.isArray(saved)) return saved;
     const legacy = readStorage('navi_quick_ids', null);
-    return Array.isArray(legacy) ? legacy : DEFAULT_QUICK_IDS;
+    if (Array.isArray(legacy)) return legacy;
+    return Array.isArray(boot?.defaultQuickIds) ? boot.defaultQuickIds : DEFAULT_QUICK_IDS;
   });
   const [localFavoriteIds, setLocalFavoriteIds] = useState(() =>
     readStorage(LOCAL_FAVS_KEY, [])
@@ -160,10 +175,28 @@ export default function App() {
     readStorage(LOCAL_CUSTOM_CATS_KEY, [])
   );
 
-  const [cloudQuickIds, setCloudQuickIds] = useState(null);
-  const [cloudFavoriteIds, setCloudFavoriteIds] = useState([]);
-  const [cloudCustomSites, setCloudCustomSites] = useState([]);
-  const [cloudCustomCategories, setCloudCustomCategories] = useState([]);
+  // 普通用户登录态 & 云端缓存（刷新首帧同步恢复，消除闪烁）
+  const [userToken, setUserToken] = useState(() => localStorage.getItem(USER_TOKEN_KEY) || '');
+  const initialUserCache = useMemo(() => {
+    const tk = typeof window !== 'undefined' ? localStorage.getItem(USER_TOKEN_KEY) : '';
+    if (!tk) return null;
+    const cached = readStorage(USER_CACHE_KEY, null);
+    return cached && cached.token === tk ? cached : null;
+  }, []);
+
+  const [userProfile, setUserProfile] = useState(() => initialUserCache?.user || null);
+  const [cloudQuickIds, setCloudQuickIds] = useState(() =>
+    initialUserCache ? initialUserCache.quickIds ?? null : null
+  );
+  const [cloudFavoriteIds, setCloudFavoriteIds] = useState(
+    () => initialUserCache?.favorites || []
+  );
+  const [cloudCustomSites, setCloudCustomSites] = useState(
+    () => initialUserCache?.customSites || []
+  );
+  const [cloudCustomCategories, setCloudCustomCategories] = useState(
+    () => initialUserCache?.customCategories || []
+  );
 
   const [editingQuick, setEditingQuick] = useState(false);
   const [draggedQuickId, setDraggedQuickId] = useState(null);
@@ -177,9 +210,6 @@ export default function App() {
   const [browseTag, setBrowseTag] = useState('');
   const [browseQuery, setBrowseQuery] = useState('');
 
-  // 普通用户登录态 & 云端合并提示
-  const [userToken, setUserToken] = useState(() => localStorage.getItem(USER_TOKEN_KEY) || '');
-  const [userProfile, setUserProfile] = useState(null);
   const [pendingCloudData, setPendingCloudData] = useState(null);
   const syncReadyRef = useRef(false);
 
@@ -193,11 +223,12 @@ export default function App() {
   const engineRef = useRef(null);
   const tagsRef = useRef(null);
 
-  // 当前生效的数据（登录态用云端，未登录态用本地，互不覆盖）
-  const activeQuickIds = userProfile ? cloudQuickIds ?? localQuickIds : localQuickIds;
-  const activeFavoriteIds = userProfile ? cloudFavoriteIds : localFavoriteIds;
-  const activeCustomSites = userProfile ? cloudCustomSites : localCustomSites;
-  const activeCustomCategories = userProfile ? cloudCustomCategories : localCustomCategories;
+  // 当前生效的数据（只要已持 userToken 即优先用云端，绝不拿本地数据闪现）
+  const isLoggedIn = Boolean(userProfile || userToken);
+  const activeQuickIds = isLoggedIn ? cloudQuickIds ?? [] : localQuickIds;
+  const activeFavoriteIds = isLoggedIn ? cloudFavoriteIds : localFavoriteIds;
+  const activeCustomSites = isLoggedIn ? cloudCustomSites : localCustomSites;
+  const activeCustomCategories = isLoggedIn ? cloudCustomCategories : localCustomCategories;
 
   const allSites = useMemo(
     () => [...serverSites, ...activeCustomSites],
@@ -324,6 +355,7 @@ export default function App() {
       });
       if (res.status === 401) {
         localStorage.removeItem(USER_TOKEN_KEY);
+        localStorage.removeItem(USER_CACHE_KEY);
         setUserToken('');
         setUserProfile(null);
         return;
@@ -401,6 +433,7 @@ export default function App() {
     if (userToken) {
       syncUserOnLogin(userToken);
     } else {
+      localStorage.removeItem(USER_CACHE_KEY);
       syncReadyRef.current = false;
       setUserProfile(null);
       setCloudQuickIds(null);
@@ -417,6 +450,31 @@ export default function App() {
     localStorage.setItem(LOCAL_CUSTOM_SITES_KEY, JSON.stringify(localCustomSites));
     localStorage.setItem(LOCAL_CUSTOM_CATS_KEY, JSON.stringify(localCustomCategories));
   }, [localQuickIds, localFavoriteIds, localCustomSites, localCustomCategories]);
+
+  // 缓存已登录用户的云端镜像（用于刷新首帧零闪烁，退出登录即清除）
+  useEffect(() => {
+    if (!userToken || !userProfile || cloudQuickIds === null) return;
+    try {
+      localStorage.setItem(
+        USER_CACHE_KEY,
+        JSON.stringify({
+          token: userToken,
+          user: userProfile,
+          quickIds: cloudQuickIds,
+          favorites: cloudFavoriteIds,
+          customSites: cloudCustomSites,
+          customCategories: cloudCustomCategories,
+        })
+      );
+    } catch {}
+  }, [
+    userToken,
+    userProfile,
+    cloudQuickIds,
+    cloudFavoriteIds,
+    cloudCustomSites,
+    cloudCustomCategories,
+  ]);
 
   // 已登录状态下变更云端数据时自动同步到云端（不动本地数据）
   useEffect(() => {
@@ -864,6 +922,7 @@ export default function App() {
 
   const handleUserLogout = () => {
     localStorage.removeItem(USER_TOKEN_KEY);
+    localStorage.removeItem(USER_CACHE_KEY);
     setUserToken('');
     setUserProfile(null);
     setCloudQuickIds(null);
