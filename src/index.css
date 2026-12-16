@@ -967,9 +967,18 @@ article.card .card-info small {
 
 .browse aside {
   flex: 0 0 144px;
+  position: sticky;
+  top: 20px;
+  max-height: calc(100vh - 40px);
+  overflow-y: auto;
+  scrollbar-width: none;
   display: flex;
   flex-direction: column;
   gap: 4px;
+}
+
+.browse aside::-webkit-scrollbar {
+  display: none;
 }
 
 .browse aside button {
@@ -1000,13 +1009,18 @@ article.card .card-info small {
 }
 
 .tags {
+  position: sticky;
+  top: 10px;
+  z-index: 15;
   display: flex;
   align-items: center;
   gap: 8px;
   overflow-x: auto;
   scrollbar-width: none;
-  padding-bottom: 4px;
-  margin-bottom: 14px;
+  padding: 6px 0 10px;
+  margin-bottom: 10px;
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
 }
 
 .tags::-webkit-scrollbar {
@@ -1352,6 +1366,34 @@ footer.footer a:hover {
   header.topbar {
     height: 64px;
     grid-template-columns: 1fr auto;
+    padding: 0 16px;
+  }
+
+  .brand {
+    font-size: 20px;
+    gap: 8px;
+  }
+
+  .brand img {
+    width: 28px;
+    height: 28px;
+  }
+
+  .actions {
+    gap: 2px;
+  }
+
+  .icon-btn {
+    min-width: 34px;
+    height: 34px;
+  }
+
+  .login-btn {
+    margin-left: 4px;
+    height: 34px;
+    padding: 0 12px;
+    font-size: 13px;
+    gap: 5px;
   }
 
   nav.pill-nav {
@@ -1369,7 +1411,7 @@ footer.footer a:hover {
   }
 
   main.container {
-    padding: 0 18px;
+    padding: 0 16px;
     padding-bottom: 60px;
   }
 
@@ -1403,7 +1445,7 @@ footer.footer a:hover {
   .cards,
   .browse .cards {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 12px;
+    gap: 10px;
   }
 
   .inner {
@@ -1414,10 +1456,12 @@ footer.footer a:hover {
 
   .browse .content {
     flex-direction: column;
-    gap: 16px;
+    gap: 12px;
   }
 
   .browse aside {
+    position: static;
+    max-height: none;
     width: 100%;
     flex-direction: row;
     overflow-x: auto;
@@ -1433,6 +1477,11 @@ footer.footer a:hover {
     box-shadow: none;
   }
 
+  .tags {
+    position: static;
+    backdrop-filter: none;
+  }
+
   .feedback {
     bottom: 88px;
     right: 12px;
@@ -1446,17 +1495,38 @@ footer.footer a:hover {
 }
 
 @media (max-width: 560px) {
+  article.card {
+    border-radius: 15px;
+  }
+
   article.card a.card-link {
     flex-direction: column;
     align-items: flex-start;
-    gap: 10px;
-    padding: 16px 32px 16px 14px;
+    gap: 8px;
+    min-height: 82px;
+    padding: 14px 28px 14px 12px;
   }
 
   article.card .logo {
-    width: 36px;
-    height: 36px;
-    border-radius: 11px;
+    width: 34px;
+    height: 34px;
+    border-radius: 10px;
+  }
+
+  article.card .card-info b {
+    font-size: 14px;
+  }
+
+  article.card .card-info small {
+    font-size: 12px;
+    line-height: 1.35;
+  }
+
+  .star-btn {
+    width: 30px;
+    height: 30px;
+    top: 4px;
+    right: 2px;
   }
 }
 
@@ -1658,4 +1728,108 @@ footer.footer a:hover {
 .shortcut-move-btn:disabled {
   opacity: 0.35;
   cursor: default;
+}
+
+/* 管理后台左侧竖向菜单布局 */
+.admin-layout {
+  display: grid;
+  grid-template-columns: 204px minmax(0, 1fr);
+  gap: 22px;
+  align-items: start;
+}
+
+.admin-sidebar {
+  position: sticky;
+  top: 20px;
+  background: var(--card);
+  border: var(--card-border);
+  border-radius: 20px;
+  padding: 10px;
+  box-shadow: var(--shadow);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.admin-sidebar button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  font-size: 13.5px;
+  font-weight: 500;
+  color: var(--sub);
+  transition: background-color 0.2s, color 0.2s;
+  white-space: nowrap;
+}
+
+.admin-sidebar button:hover {
+  background: var(--glass);
+  color: var(--ink);
+}
+
+.admin-sidebar button.on {
+  background: var(--hover);
+  color: var(--blue);
+}
+
+.admin-badge {
+  font-size: 11px;
+  padding: 1px 7px;
+  border-radius: 10px;
+  background: var(--bg);
+  color: var(--sub);
+}
+
+.admin-main {
+  min-width: 0;
+}
+
+/* 回到顶部按钮 */
+.back-to-top {
+  position: fixed;
+  bottom: 26px;
+  right: 24px;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: var(--card);
+  border: var(--card-border);
+  box-shadow: 0 6px 24px #16305824;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--blue);
+  z-index: 45;
+  transition: transform 0.2s, box-shadow 0.2s;
+}
+
+.back-to-top:hover {
+  transform: translateY(-2px);
+}
+
+@media (max-width: 800px) {
+  .admin-layout {
+    grid-template-columns: 1fr;
+    gap: 14px;
+  }
+
+  .admin-sidebar {
+    position: static;
+    flex-direction: row;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .admin-sidebar::-webkit-scrollbar {
+    display: none;
+  }
+
+  .back-to-top {
+    bottom: 72px;
+    right: 14px;
+    width: 40px;
+    height: 40px;
+  }
 }

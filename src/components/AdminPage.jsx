@@ -7,14 +7,20 @@ import {
   Check,
   ExternalLink,
   FolderOpen,
+  Globe,
+  Layers,
   Lock,
   LogOut,
   Pencil,
   Plus,
   Search,
+  Shield,
+  Sparkles,
   Trash2,
   User,
+  Users,
   X,
+  Zap,
 } from 'lucide-react';
 import SiteIcon from './SiteIcon';
 
@@ -132,6 +138,64 @@ function AdminCategoryModal({ initial, onSave, onClose }) {
   );
 }
 
+function AdminPickQuickModal({ sites, existingIds, onPick, onClose }) {
+  const [kw, setKw] = useState('');
+  const filtered = sites.filter((s) => {
+    if (!kw.trim()) return true;
+    const q = kw.trim().toLowerCase();
+    return s.name.toLowerCase().includes(q) || s.url.toLowerCase().includes(q);
+  });
+
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <div className="modal-box" style={{ maxWidth: 500 }} onClick={(e) => e.stopPropagation()}>
+        <div className="modal-head">
+          <h3>添加默认快速访问站点</h3>
+          <button type="button" className="modal-close" onClick={onClose}>
+            <X size={18} />
+          </button>
+        </div>
+        <div className="inner-search" style={{ maxWidth: '100%', height: 40, marginBottom: 12 }}>
+          <Search size={16} style={{ color: 'var(--sub)' }} />
+          <input
+            type="text"
+            placeholder="搜索默认站点名称或网址"
+            value={kw}
+            onChange={(e) => setKw(e.target.value)}
+          />
+        </div>
+        <div className="admin-list" style={{ maxHeight: 340, overflowY: 'auto' }}>
+          {filtered.slice(0, 60).map((s) => {
+            const added = existingIds.includes(s.id);
+            return (
+              <button
+                key={s.id}
+                type="button"
+                className="admin-row"
+                style={{ width: '100%', textAlign: 'left', cursor: 'pointer' }}
+                onClick={() => {
+                  onPick(s.id);
+                  onClose();
+                }}
+              >
+                <SiteIcon site={s} />
+                <div className="admin-row-info">
+                  <b>
+                    {s.name}
+                    <span className="cat-pill">{s.category}</span>
+                    {added && <span className="cat-pill">已添加</span>}
+                  </b>
+                  <small>{s.desc}</small>
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function UserDetailModal({ detail, onClose }) {
   if (!detail) return null;
   const { user, customCategories, customSites, favoriteSites } = detail;
@@ -244,9 +308,10 @@ export default function AdminPage({
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
 
-  const [tab, setTab] = useState('sites'); // 'sites' | 'categories' | 'users' | 'recommendations' | 'account'
+  const [tab, setTab] = useState('sites'); // 'sites' | 'categories' | 'defaultQuick' | 'users' | 'recommendations' | 'account'
   const [sites, setSites] = useState([]);
   const [categories, setCategories] = useState([]);
+  const [defaultQuickIds, setDefaultQuickIds] = useState([]);
   const [recommendations, setRecommendations] = useState([]);
   const [users, setUsers] = useState([]);
   const [adminUsername, setAdminUsername] = useState('admin');
@@ -256,8 +321,10 @@ export default function AdminPage({
   const [search, setSearch] = useState('');
   const [editingSite, setEditingSite] = useState(null);
   const [editingCategory, setEditingCategory] = useState(null);
+  const [pickingDefaultQuick, setPickingDefaultQuick] = useState(false);
   const [userDetail, setUserDetail] = useState(null);
   const [dragSiteId, setDragSiteId] = useState(null);
+  const [dragQuickId, setDragQuickId] = useState(null);
 
   // 修改管理员账号密码表单
   const [currentPassword, setCurrentPassword] = useState('');
@@ -281,6 +348,7 @@ export default function AdminPage({
       const data = await res.json();
       setSites(data.sites || []);
       setCategories(data.categories || []);
+      setDefaultQuickIds(data.defaultQuickIds || []);
       setRecommendations(data.recommendations || []);
       setUsers(data.users || []);
       setAdminUsername(data.adminUsername || 'admin');
@@ -362,7 +430,7 @@ export default function AdminPage({
       body: JSON.stringify({ orderedIds: nextSites.map((s) => s.id) }),
     });
     if (res?.ok) {
-      showToast('站点排序已更新（前台精选与探索将同步生效）');
+      showToast('站点排序已更新（前台精选与探索已同步）');
     }
   };
 
@@ -379,7 +447,6 @@ export default function AdminPage({
     }
 
     const delta = action === 'up' ? -1 : 1;
-    // 若在筛选分类中，找同分类的上/下一个站点交换位置；在全部时直接相邻交换
     let targetIdx = idx + delta;
     if (catFilter !== '全部') {
       while (
@@ -465,6 +532,47 @@ export default function AdminPage({
     }
   };
 
+  // 默认快速访问管理
+  const persistDefaultQuick = async (nextIds) => {
+    setDefaultQuickIds(nextIds);
+    const res = await authFetch('/api/admin/default-quick', {
+      method: 'PUT',
+      body: JSON.stringify({ quickIds: nextIds }),
+    });
+    if (res?.ok) {
+      showToast('默认快速访问已保存（新访客首次打开将使用此列表）');
+    }
+  };
+
+  const handleAddDefaultQuick = (siteId) => {
+    if (defaultQuickIds.includes(siteId)) {
+      showToast('该站点已在默认快速访问中');
+      return;
+    }
+    persistDefaultQuick([...defaultQuickIds, siteId]);
+  };
+
+  const handleMoveDefaultQuick = (idx, delta) => {
+    const target = idx + delta;
+    if (target < 0 || target >= defaultQuickIds.length) return;
+    const next = [...defaultQuickIds];
+    const [m] = next.splice(idx, 1);
+    next.splice(target, 0, m);
+    persistDefaultQuick(next);
+  };
+
+  const handleDropDefaultQuick = (targetId) => {
+    if (!dragQuickId || dragQuickId === targetId) return;
+    const from = defaultQuickIds.indexOf(dragQuickId);
+    const to = defaultQuickIds.indexOf(targetId);
+    if (from === -1 || to === -1) return;
+    const next = [...defaultQuickIds];
+    const [m] = next.splice(from, 1);
+    next.splice(to, 0, m);
+    setDragQuickId(null);
+    persistDefaultQuick(next);
+  };
+
   const handleViewUserDetail = async (userId) => {
     const res = await authFetch(`/api/admin/users/${encodeURIComponent(userId)}`);
     if (!res?.ok) return;
@@ -534,6 +642,9 @@ export default function AdminPage({
   };
 
   const categoryNames = categories.map((c) => c.name);
+  const defaultQuickSites = defaultQuickIds
+    .map((id) => sites.find((s) => s.id === id))
+    .filter(Boolean);
 
   const filteredSites = sites.filter((s) => {
     if (catFilter !== '全部' && s.category !== catFilter) return false;
@@ -562,7 +673,7 @@ export default function AdminPage({
             </button>
           </div>
           <p style={{ margin: '0 0 16px', fontSize: 13.5, color: 'var(--sub)' }}>
-            默认账号：<code>admin</code>，默认密码：<code>admin123</code>（登录后可在后台修改）。
+            请使用管理员账号密码登录后台控制台。
           </p>
           <form onSubmit={handleLogin}>
             <div className="field">
@@ -594,15 +705,36 @@ export default function AdminPage({
     );
   }
 
+  const navItems = [
+    { id: 'sites', label: '默认站点管理', icon: Globe, badge: sites.length },
+    { id: 'categories', label: '默认分类管理', icon: Layers, badge: categories.length },
+    { id: 'defaultQuick', label: '默认快速访问', icon: Zap, badge: defaultQuickSites.length },
+    { id: 'users', label: '用户管理', icon: Users, badge: users.length },
+    {
+      id: 'recommendations',
+      label: '推荐审核',
+      icon: Sparkles,
+      badge: recommendations.filter((r) => r.status === 'pending').length,
+    },
+    { id: 'account', label: '账号安全', icon: Shield },
+  ];
+
   return (
     <div className="admin-wrap">
       <div className="admin-top">
-        <div>
-          <h1 style={{ margin: 0, fontSize: 28, fontWeight: 650 }}>管理控制台</h1>
-          <p style={{ margin: '4px 0 0', fontSize: 13, color: 'var(--sub)' }}>
-            当前管理员：{adminUsername} · 存储引擎：
-            {kvBound ? 'Cloudflare KV 已绑定（持久化）' : 'Worker 内存模式（开发预览）'}
-          </p>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+          <img
+            src="/navgo-icon.png"
+            alt="NavGo"
+            style={{ width: 38, height: 38, borderRadius: 10 }}
+          />
+          <div>
+            <h1 style={{ margin: 0, fontSize: 24, fontWeight: 650 }}>NavGo 管理控制台</h1>
+            <p style={{ margin: '2px 0 0', fontSize: 12.5, color: 'var(--sub)' }}>
+              管理员：{adminUsername} · 存储：
+              {kvBound ? 'Cloudflare KV（持久化）' : 'Worker 内存模式'}
+            </p>
+          </div>
         </div>
         <div style={{ display: 'flex', gap: 8 }}>
           <button type="button" className="login-btn" onClick={onBackHome}>
@@ -616,430 +748,525 @@ export default function AdminPage({
         </div>
       </div>
 
-      {/* 统计概览 */}
-      <div className="admin-stats">
-        <div className="stat-card">
-          <span>收录网站 / 预设分类</span>
-          <b>
-            {sites.length} / {categories.length}
-          </b>
-        </div>
-        <div className="stat-card">
-          <span>已授权用户</span>
-          <b>{users.length}</b>
-        </div>
-        <div className="stat-card">
-          <span>待审核推荐</span>
-          <b>{recommendations.filter((r) => r.status === 'pending').length}</b>
-        </div>
-      </div>
-
-      {/* 后台选项卡 */}
-      <div className="admin-tabs">
-        <div className="chips">
-          <button type="button" className={tab === 'sites' ? 'on' : ''} onClick={() => setTab('sites')}>
-            站点管理 ({sites.length})
-          </button>
-          <button
-            type="button"
-            className={tab === 'categories' ? 'on' : ''}
-            onClick={() => setTab('categories')}
-          >
-            分类管理 ({categories.length})
-          </button>
-          <button type="button" className={tab === 'users' ? 'on' : ''} onClick={() => setTab('users')}>
-            用户管理 ({users.length})
-          </button>
-          <button
-            type="button"
-            className={tab === 'recommendations' ? 'on' : ''}
-            onClick={() => setTab('recommendations')}
-          >
-            推荐审核 ({recommendations.length})
-          </button>
-          <button
-            type="button"
-            className={tab === 'account' ? 'on' : ''}
-            onClick={() => setTab('account')}
-          >
-            账号安全
-          </button>
-        </div>
-        {tab === 'sites' && (
-          <button
-            type="button"
-            className="primary-btn"
-            style={{
-              width: 'auto',
-              padding: '0 16px',
-              height: 38,
-              fontSize: 13.5,
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: 6,
-            }}
-            onClick={() => setEditingSite({})}
-          >
-            <Plus size={15} />
-            <span>新增站点</span>
-          </button>
-        )}
-        {tab === 'categories' && (
-          <button
-            type="button"
-            className="primary-btn"
-            style={{
-              width: 'auto',
-              padding: '0 16px',
-              height: 38,
-              fontSize: 13.5,
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: 6,
-            }}
-            onClick={() => setEditingCategory({})}
-          >
-            <Plus size={15} />
-            <span>新增分类</span>
-          </button>
-        )}
-      </div>
-
-      {/* 站点管理列表 */}
-      {tab === 'sites' && (
-        <div className="admin-panel">
-          <div className="admin-toolbar">
-            <div className="inner-search" style={{ maxWidth: 320, height: 40 }}>
-              <Search size={16} style={{ color: 'var(--sub)' }} />
-              <input
-                type="text"
-                placeholder="筛选站点名称或网址"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-              />
-            </div>
-            <select
-              value={catFilter}
-              onChange={(e) => setCatFilter(e.target.value)}
-              className="admin-select"
-            >
-              <option value="全部">全部分类</option>
-              {categoryNames.map((c) => (
-                <option key={c} value={c}>
-                  {c}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div className="admin-list">
-            {filteredSites.map((site, fIdx) => (
-              <div
-                key={site.id}
-                className="admin-row"
-                draggable={!search.trim()}
-                onDragStart={() => setDragSiteId(site.id)}
-                onDragOver={(e) => {
-                  if (!search.trim()) e.preventDefault();
-                }}
-                onDrop={() => handleDropSite(site.id)}
-                onDragEnd={() => setDragSiteId(null)}
-                style={{
-                  opacity: dragSiteId === site.id ? 0.5 : 1,
-                  cursor: search.trim() ? 'default' : 'grab',
-                }}
+      {/* 左侧竖向一级菜单 + 右侧主体 */}
+      <div className="admin-layout">
+        <aside className="admin-sidebar" aria-label="后台导航">
+          {navItems.map((item) => {
+            const Icon = item.icon;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                className={tab === item.id ? 'on' : ''}
+                onClick={() => setTab(item.id)}
               >
-                <span
-                  style={{
-                    width: 30,
-                    textAlign: 'center',
-                    fontSize: 12,
-                    color: 'var(--sub)',
-                    fontWeight: 600,
-                  }}
-                >
-                  #{fIdx + 1}
-                </span>
-                <SiteIcon site={site} />
-                <div className="admin-row-info">
-                  <b>
-                    {site.name}
-                    <span className="cat-pill">{site.category}</span>
-                  </b>
-                  <small>{site.desc}</small>
-                  <a href={site.url} target="_blank" rel="noopener noreferrer" className="url-text">
-                    {site.url} <ExternalLink size={11} />
-                  </a>
-                </div>
-                <div className="admin-row-actions">
-                  <button
-                    type="button"
-                    className="icon-btn"
-                    disabled={fIdx === 0}
-                    onClick={() => handleMoveSite(site.id, 'top')}
-                    title="置顶"
-                  >
-                    <ArrowUpToLine size={15} />
-                  </button>
-                  <button
-                    type="button"
-                    className="icon-btn"
-                    disabled={fIdx === 0}
-                    onClick={() => handleMoveSite(site.id, 'up')}
-                    title="上移"
-                  >
-                    <ArrowUp size={15} />
-                  </button>
-                  <button
-                    type="button"
-                    className="icon-btn"
-                    disabled={fIdx === filteredSites.length - 1}
-                    onClick={() => handleMoveSite(site.id, 'down')}
-                    title="下移"
-                  >
-                    <ArrowDown size={15} />
-                  </button>
-                  <button type="button" className="icon-btn" onClick={() => setEditingSite(site)} title="编辑">
-                    <Pencil size={15} />
-                  </button>
-                  <button
-                    type="button"
-                    className="icon-btn"
-                    style={{ color: '#ef4444' }}
-                    onClick={() => handleDeleteSite(site.id)}
-                    title="删除"
-                  >
-                    <Trash2 size={15} />
-                  </button>
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
+                <Icon size={16} strokeWidth={1.85} />
+                <span style={{ flex: 1, textAlign: 'left' }}>{item.label}</span>
+                {typeof item.badge === 'number' && (
+                  <span className="admin-badge">{item.badge}</span>
+                )}
+              </button>
+            );
+          })}
+        </aside>
 
-      {/* 分类管理 */}
-      {tab === 'categories' && (
-        <div className="admin-panel">
-          <div className="admin-list">
-            {categories.map((cat, idx) => {
-              const count = sites.filter((s) => s.category === cat.name).length;
-              return (
-                <div key={cat.id} className="admin-row">
-                  <span
+        <div className="admin-main">
+          {/* 顶部统计概览 */}
+          <div className="admin-stats">
+            <div className="stat-card">
+              <span>默认站点 / 分类</span>
+              <b>
+                {sites.length} / {categories.length}
+              </b>
+            </div>
+            <div className="stat-card">
+              <span>已授权用户</span>
+              <b>{users.length}</b>
+            </div>
+            <div className="stat-card">
+              <span>待审核推荐</span>
+              <b>{recommendations.filter((r) => r.status === 'pending').length}</b>
+            </div>
+          </div>
+
+          {/* 默认站点管理 */}
+          {tab === 'sites' && (
+            <div className="admin-panel">
+              <div className="admin-toolbar">
+                <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', flex: 1 }}>
+                  <div className="inner-search" style={{ maxWidth: 260, height: 40 }}>
+                    <Search size={16} style={{ color: 'var(--sub)' }} />
+                    <input
+                      type="text"
+                      placeholder="筛选站点名称或网址"
+                      value={search}
+                      onChange={(e) => setSearch(e.target.value)}
+                    />
+                  </div>
+                  <select
+                    value={catFilter}
+                    onChange={(e) => setCatFilter(e.target.value)}
+                    className="admin-select"
+                  >
+                    <option value="全部">全部分类</option>
+                    {categoryNames.map((c) => (
+                      <option key={c} value={c}>
+                        {c}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <button
+                  type="button"
+                  className="primary-btn"
+                  style={{
+                    width: 'auto',
+                    padding: '0 16px',
+                    height: 38,
+                    fontSize: 13.5,
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 6,
+                  }}
+                  onClick={() => setEditingSite({})}
+                >
+                  <Plus size={15} />
+                  <span>新增站点</span>
+                </button>
+              </div>
+
+              <div className="admin-list">
+                {filteredSites.map((site, fIdx) => (
+                  <div
+                    key={site.id}
+                    className="admin-row"
+                    draggable={!search.trim()}
+                    onDragStart={() => setDragSiteId(site.id)}
+                    onDragOver={(e) => {
+                      if (!search.trim()) e.preventDefault();
+                    }}
+                    onDrop={() => handleDropSite(site.id)}
+                    onDragEnd={() => setDragSiteId(null)}
                     style={{
-                      width: 28,
-                      textAlign: 'center',
-                      fontSize: 13,
-                      color: 'var(--sub)',
-                      fontWeight: 600,
+                      opacity: dragSiteId === site.id ? 0.5 : 1,
+                      cursor: search.trim() ? 'default' : 'grab',
                     }}
                   >
-                    #{idx + 1}
-                  </span>
-                  <div className="admin-row-info">
-                    <b>
-                      {cat.name}
-                      <span className="cat-pill">{count} 个站点</span>
-                    </b>
-                  </div>
-                  <div className="admin-row-actions">
-                    <button
-                      type="button"
-                      className="icon-btn"
-                      disabled={idx === 0}
-                      onClick={() => handleMoveCategory(idx, -1)}
-                      title="上移"
+                    <span
+                      style={{
+                        width: 30,
+                        textAlign: 'center',
+                        fontSize: 12,
+                        color: 'var(--sub)',
+                        fontWeight: 600,
+                      }}
                     >
-                      <ArrowUp size={15} />
-                    </button>
-                    <button
-                      type="button"
-                      className="icon-btn"
-                      disabled={idx === categories.length - 1}
-                      onClick={() => handleMoveCategory(idx, 1)}
-                      title="下移"
-                    >
-                      <ArrowDown size={15} />
-                    </button>
-                    <button
-                      type="button"
-                      className="icon-btn"
-                      onClick={() => setEditingCategory(cat)}
-                      title="编辑名称"
-                    >
-                      <Pencil size={15} />
-                    </button>
-                    <button
-                      type="button"
-                      className="icon-btn"
-                      style={{ color: '#ef4444' }}
-                      onClick={() => handleDeleteCategory(cat.id)}
-                      title="删除分类"
-                    >
-                      <Trash2 size={15} />
-                    </button>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-      )}
-
-      {/* 用户管理 */}
-      {tab === 'users' && (
-        <div className="admin-panel">
-          {users.length === 0 ? (
-            <div className="empty-state">暂无已授权 GitHub 或 Google 登录的用户</div>
-          ) : (
-            <div className="admin-list">
-              {users.map((u) => (
-                <div key={u.id} className="admin-row">
-                  <span className="logo" style={{ borderRadius: '50%' }}>
-                    {u.avatar ? (
-                      <img src={u.avatar} alt={u.name} style={{ width: '100%', height: '100%' }} />
-                    ) : (
-                      <User size={20} style={{ color: 'var(--sub)' }} />
-                    )}
-                  </span>
-                  <div className="admin-row-info">
-                    <b>
-                      {u.name}
-                      <span className="cat-pill">
-                        {u.provider === 'google' ? 'Google' : 'GitHub'}
-                      </span>
-                      <span className="cat-pill">收藏 {u.favoritesCount}</span>
-                      <span className="cat-pill">自建分类 {u.customCategoriesCount}</span>
-                    </b>
-                    <small>
-                      ID: {u.id} · 最近登录：
-                      {u.lastLoginAt ? new Date(u.lastLoginAt).toLocaleString('zh-CN') : '-'}
-                    </small>
-                  </div>
-                  <div className="admin-row-actions">
-                    <button
-                      type="button"
-                      className="icon-btn"
-                      onClick={() => handleViewUserDetail(u.id)}
-                      title="查看明细"
-                    >
-                      <FolderOpen size={15} />
-                    </button>
-                    <button
-                      type="button"
-                      className="icon-btn"
-                      style={{ color: '#ef4444' }}
-                      onClick={() => handleDeleteUser(u)}
-                      title="删除用户数据"
-                    >
-                      <Trash2 size={15} />
-                    </button>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* 推荐审核列表 */}
-      {tab === 'recommendations' && (
-        <div className="admin-panel">
-          {recommendations.length === 0 ? (
-            <div className="empty-state">暂无用户推荐网站记录</div>
-          ) : (
-            <div className="admin-list">
-              {recommendations.map((rec) => (
-                <div key={rec.id} className="admin-row">
-                  <div className="admin-row-info">
-                    <b>
-                      {rec.name}
-                      <span className="cat-pill">{rec.category}</span>
-                      <span className="cat-pill">
-                        {rec.status === 'approved' ? '已收录' : '待审核'}
-                      </span>
-                    </b>
-                    <small>{rec.reason || '无推荐理由'}</small>
-                    <span className="url-text">{rec.url}</span>
-                  </div>
-                  <div className="admin-row-actions">
-                    {rec.status === 'pending' && (
+                      #{fIdx + 1}
+                    </span>
+                    <SiteIcon site={site} />
+                    <div className="admin-row-info">
+                      <b>
+                        {site.name}
+                        <span className="cat-pill">{site.category}</span>
+                      </b>
+                      <small>{site.desc}</small>
+                      <a href={site.url} target="_blank" rel="noopener noreferrer" className="url-text">
+                        {site.url} <ExternalLink size={11} />
+                      </a>
+                    </div>
+                    <div className="admin-row-actions">
                       <button
                         type="button"
                         className="icon-btn"
-                        style={{ color: '#16a34a' }}
-                        onClick={() => handleApproveRec(rec.id)}
-                        title="通过并收录"
+                        disabled={fIdx === 0}
+                        onClick={() => handleMoveSite(site.id, 'top')}
+                        title="置顶"
                       >
-                        <Check size={16} />
+                        <ArrowUpToLine size={15} />
                       </button>
-                    )}
-                    <button
-                      type="button"
-                      className="icon-btn"
-                      style={{ color: '#ef4444' }}
-                      onClick={() => handleDeleteRec(rec.id)}
-                      title="删除"
-                    >
-                      <Trash2 size={15} />
-                    </button>
+                      <button
+                        type="button"
+                        className="icon-btn"
+                        disabled={fIdx === 0}
+                        onClick={() => handleMoveSite(site.id, 'up')}
+                        title="上移"
+                      >
+                        <ArrowUp size={15} />
+                      </button>
+                      <button
+                        type="button"
+                        className="icon-btn"
+                        disabled={fIdx === filteredSites.length - 1}
+                        onClick={() => handleMoveSite(site.id, 'down')}
+                        title="下移"
+                      >
+                        <ArrowDown size={15} />
+                      </button>
+                      <button type="button" className="icon-btn" onClick={() => setEditingSite(site)} title="编辑">
+                        <Pencil size={15} />
+                      </button>
+                      <button
+                        type="button"
+                        className="icon-btn"
+                        style={{ color: '#ef4444' }}
+                        onClick={() => handleDeleteSite(site.id)}
+                        title="删除"
+                      >
+                        <Trash2 size={15} />
+                      </button>
+                    </div>
                   </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* 默认分类管理 */}
+          {tab === 'categories' && (
+            <div className="admin-panel">
+              <div className="admin-toolbar">
+                <span style={{ fontSize: 13.5, color: 'var(--sub)' }}>
+                  管理平台预设分类与展示顺序（默认均为游客可见）
+                </span>
+                <button
+                  type="button"
+                  className="primary-btn"
+                  style={{
+                    width: 'auto',
+                    padding: '0 16px',
+                    height: 38,
+                    fontSize: 13.5,
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 6,
+                  }}
+                  onClick={() => setEditingCategory({})}
+                >
+                  <Plus size={15} />
+                  <span>新增分类</span>
+                </button>
+              </div>
+              <div className="admin-list">
+                {categories.map((cat, idx) => {
+                  const count = sites.filter((s) => s.category === cat.name).length;
+                  return (
+                    <div key={cat.id} className="admin-row">
+                      <span
+                        style={{
+                          width: 28,
+                          textAlign: 'center',
+                          fontSize: 13,
+                          color: 'var(--sub)',
+                          fontWeight: 600,
+                        }}
+                      >
+                        #{idx + 1}
+                      </span>
+                      <div className="admin-row-info">
+                        <b>
+                          {cat.name}
+                          <span className="cat-pill">{count} 个站点</span>
+                        </b>
+                      </div>
+                      <div className="admin-row-actions">
+                        <button
+                          type="button"
+                          className="icon-btn"
+                          disabled={idx === 0}
+                          onClick={() => handleMoveCategory(idx, -1)}
+                          title="上移"
+                        >
+                          <ArrowUp size={15} />
+                        </button>
+                        <button
+                          type="button"
+                          className="icon-btn"
+                          disabled={idx === categories.length - 1}
+                          onClick={() => handleMoveCategory(idx, 1)}
+                          title="下移"
+                        >
+                          <ArrowDown size={15} />
+                        </button>
+                        <button
+                          type="button"
+                          className="icon-btn"
+                          onClick={() => setEditingCategory(cat)}
+                          title="编辑名称"
+                        >
+                          <Pencil size={15} />
+                        </button>
+                        <button
+                          type="button"
+                          className="icon-btn"
+                          style={{ color: '#ef4444' }}
+                          onClick={() => handleDeleteCategory(cat.id)}
+                          title="删除分类"
+                        >
+                          <Trash2 size={15} />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* 默认快速访问管理 */}
+          {tab === 'defaultQuick' && (
+            <div className="admin-panel">
+              <div className="admin-toolbar">
+                <span style={{ fontSize: 13.5, color: 'var(--sub)' }}>
+                  设置游客首次访问起始页时「快速访问」的初始默认站点与顺序（可拖动排序）
+                </span>
+                <button
+                  type="button"
+                  className="primary-btn"
+                  style={{
+                    width: 'auto',
+                    padding: '0 16px',
+                    height: 38,
+                    fontSize: 13.5,
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 6,
+                  }}
+                  onClick={() => setPickingDefaultQuick(true)}
+                >
+                  <Plus size={15} />
+                  <span>添加初始站点</span>
+                </button>
+              </div>
+              {defaultQuickSites.length === 0 ? (
+                <div className="empty-state">暂无默认快速访问站点</div>
+              ) : (
+                <div className="admin-list">
+                  {defaultQuickSites.map((s, idx) => (
+                    <div
+                      key={s.id}
+                      className="admin-row"
+                      draggable
+                      onDragStart={() => setDragQuickId(s.id)}
+                      onDragOver={(e) => e.preventDefault()}
+                      onDrop={() => handleDropDefaultQuick(s.id)}
+                      onDragEnd={() => setDragQuickId(null)}
+                      style={{
+                        opacity: dragQuickId === s.id ? 0.5 : 1,
+                        cursor: 'grab',
+                      }}
+                    >
+                      <span
+                        style={{
+                          width: 28,
+                          textAlign: 'center',
+                          fontSize: 13,
+                          color: 'var(--sub)',
+                          fontWeight: 600,
+                        }}
+                      >
+                        #{idx + 1}
+                      </span>
+                      <SiteIcon site={s} />
+                      <div className="admin-row-info">
+                        <b>
+                          {s.name}
+                          <span className="cat-pill">{s.category}</span>
+                        </b>
+                        <small>{s.desc}</small>
+                      </div>
+                      <div className="admin-row-actions">
+                        <button
+                          type="button"
+                          className="icon-btn"
+                          disabled={idx === 0}
+                          onClick={() => handleMoveDefaultQuick(idx, -1)}
+                          title="上移"
+                        >
+                          <ArrowUp size={15} />
+                        </button>
+                        <button
+                          type="button"
+                          className="icon-btn"
+                          disabled={idx === defaultQuickSites.length - 1}
+                          onClick={() => handleMoveDefaultQuick(idx, 1)}
+                          title="下移"
+                        >
+                          <ArrowDown size={15} />
+                        </button>
+                        <button
+                          type="button"
+                          className="icon-btn"
+                          style={{ color: '#ef4444' }}
+                          onClick={() =>
+                            persistDefaultQuick(defaultQuickIds.filter((id) => id !== s.id))
+                          }
+                          title="移除"
+                        >
+                          <Trash2 size={15} />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
                 </div>
-              ))}
+              )}
+            </div>
+          )}
+
+          {/* 用户管理 */}
+          {tab === 'users' && (
+            <div className="admin-panel">
+              {users.length === 0 ? (
+                <div className="empty-state">暂无已授权 GitHub 或 Google 登录的用户</div>
+              ) : (
+                <div className="admin-list">
+                  {users.map((u) => (
+                    <div key={u.id} className="admin-row">
+                      <span className="logo" style={{ borderRadius: '50%' }}>
+                        {u.avatar ? (
+                          <img src={u.avatar} alt={u.name} style={{ width: '100%', height: '100%' }} />
+                        ) : (
+                          <User size={20} style={{ color: 'var(--sub)' }} />
+                        )}
+                      </span>
+                      <div className="admin-row-info">
+                        <b>
+                          {u.name}
+                          <span className="cat-pill">
+                            {u.provider === 'google' ? 'Google' : 'GitHub'}
+                          </span>
+                          <span className="cat-pill">收藏 {u.favoritesCount}</span>
+                          <span className="cat-pill">自建分类 {u.customCategoriesCount}</span>
+                        </b>
+                        <small>
+                          ID: {u.id} · 最近登录：
+                          {u.lastLoginAt ? new Date(u.lastLoginAt).toLocaleString('zh-CN') : '-'}
+                        </small>
+                      </div>
+                      <div className="admin-row-actions">
+                        <button
+                          type="button"
+                          className="icon-btn"
+                          onClick={() => handleViewUserDetail(u.id)}
+                          title="查看明细"
+                        >
+                          <FolderOpen size={15} />
+                        </button>
+                        <button
+                          type="button"
+                          className="icon-btn"
+                          style={{ color: '#ef4444' }}
+                          onClick={() => handleDeleteUser(u)}
+                          title="删除用户数据"
+                        >
+                          <Trash2 size={15} />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* 推荐审核 */}
+          {tab === 'recommendations' && (
+            <div className="admin-panel">
+              {recommendations.length === 0 ? (
+                <div className="empty-state">暂无用户推荐网站记录</div>
+              ) : (
+                <div className="admin-list">
+                  {recommendations.map((rec) => (
+                    <div key={rec.id} className="admin-row">
+                      <div className="admin-row-info">
+                        <b>
+                          {rec.name}
+                          <span className="cat-pill">{rec.category}</span>
+                          <span className="cat-pill">
+                            {rec.status === 'approved' ? '已收录' : '待审核'}
+                          </span>
+                        </b>
+                        <small>{rec.reason || '无推荐理由'}</small>
+                        <span className="url-text">{rec.url}</span>
+                      </div>
+                      <div className="admin-row-actions">
+                        {rec.status === 'pending' && (
+                          <button
+                            type="button"
+                            className="icon-btn"
+                            style={{ color: '#16a34a' }}
+                            onClick={() => handleApproveRec(rec.id)}
+                            title="通过并收录"
+                          >
+                            <Check size={16} />
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          className="icon-btn"
+                          style={{ color: '#ef4444' }}
+                          onClick={() => handleDeleteRec(rec.id)}
+                          title="删除"
+                        >
+                          <Trash2 size={15} />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* 账号安全 */}
+          {tab === 'account' && (
+            <div className="admin-panel" style={{ maxWidth: 460 }}>
+              <h3 style={{ margin: '0 0 14px', fontSize: 17 }}>修改管理员账号与密码</h3>
+              <form onSubmit={handleUpdateAccount}>
+                <div className="field">
+                  <label>当前密码（必填）</label>
+                  <input
+                    type="password"
+                    placeholder="请输入当前管理员密码"
+                    value={currentPassword}
+                    onChange={(e) => setCurrentPassword(e.target.value)}
+                    required
+                  />
+                </div>
+                <div className="field">
+                  <label>新管理员账号</label>
+                  <input
+                    type="text"
+                    value={newUsername}
+                    onChange={(e) => setNewUsername(e.target.value)}
+                    required
+                  />
+                </div>
+                <div className="field">
+                  <label>新密码（留空则仅修改账号）</label>
+                  <input
+                    type="password"
+                    placeholder="至少 4 位"
+                    value={newPassword}
+                    onChange={(e) => setNewPassword(e.target.value)}
+                  />
+                </div>
+                <div className="field">
+                  <label>确认新密码</label>
+                  <input
+                    type="password"
+                    placeholder="再次输入新密码"
+                    value={confirmPassword}
+                    onChange={(e) => setConfirmPassword(e.target.value)}
+                  />
+                </div>
+                <button type="submit" className="primary-btn">
+                  保存账号设置
+                </button>
+              </form>
             </div>
           )}
         </div>
-      )}
-
-      {/* 账号安全：修改管理员账号密码 */}
-      {tab === 'account' && (
-        <div className="admin-panel" style={{ maxWidth: 460 }}>
-          <h3 style={{ margin: '0 0 14px', fontSize: 17 }}>修改管理员账号与密码</h3>
-          <form onSubmit={handleUpdateAccount}>
-            <div className="field">
-              <label>当前密码（必填）</label>
-              <input
-                type="password"
-                placeholder="请输入当前管理员密码"
-                value={currentPassword}
-                onChange={(e) => setCurrentPassword(e.target.value)}
-                required
-              />
-            </div>
-            <div className="field">
-              <label>新管理员账号</label>
-              <input
-                type="text"
-                value={newUsername}
-                onChange={(e) => setNewUsername(e.target.value)}
-                required
-              />
-            </div>
-            <div className="field">
-              <label>新密码（留空则仅修改账号）</label>
-              <input
-                type="password"
-                placeholder="至少 4 位"
-                value={newPassword}
-                onChange={(e) => setNewPassword(e.target.value)}
-              />
-            </div>
-            <div className="field">
-              <label>确认新密码</label>
-              <input
-                type="password"
-                placeholder="再次输入新密码"
-                value={confirmPassword}
-                onChange={(e) => setConfirmPassword(e.target.value)}
-              />
-            </div>
-            <button type="submit" className="primary-btn">
-              保存账号设置
-            </button>
-          </form>
-        </div>
-      )}
+      </div>
 
       {editingSite !== null && (
         <AdminSiteModal
@@ -1055,6 +1282,15 @@ export default function AdminPage({
           initial={editingCategory.id ? editingCategory : null}
           onSave={handleSaveCategory}
           onClose={() => setEditingCategory(null)}
+        />
+      )}
+
+      {pickingDefaultQuick && (
+        <AdminPickQuickModal
+          sites={sites}
+          existingIds={defaultQuickIds}
+          onPick={handleAddDefaultQuick}
+          onClose={() => setPickingDefaultQuick(false)}
         />
       )}
 

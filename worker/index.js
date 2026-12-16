@@ -1,4 +1,4 @@
-import { CATEGORIES, SITES } from '../src/data/sites.js';
+import { CATEGORIES, DEFAULT_QUICK_IDS, SITES } from '../src/data/sites.js';
 
 const DEFAULT_CATEGORIES = CATEGORIES.filter((c) => c !== '全部').map((name, idx) => ({
   id: `cat-${idx + 1}`,
@@ -11,6 +11,7 @@ const DEFAULT_CATEGORIES = CATEGORIES.filter((c) => c !== '全部').map((name, i
 const memoryStore = {
   sites: null,
   categories: null,
+  defaultQuickIds: null,
   recommendations: [],
   adminAuth: null,
   usersIndex: [],
@@ -108,6 +109,14 @@ async function getSites(env) {
     return stored;
   }
   return SITES;
+}
+
+async function getDefaultQuickIds(env) {
+  const stored = await readStore(env, 'defaultQuickIds', null);
+  if (Array.isArray(stored)) {
+    return stored;
+  }
+  return DEFAULT_QUICK_IDS;
 }
 
 async function hmacSign(payload, secret) {
@@ -208,16 +217,18 @@ export default {
       });
     }
 
-    // 公开：获取分类与站点列表（默认均为游客可见）
+    // 公开：获取分类、站点列表与默认快速访问（默认均为游客可见）
     if (pathname === '/api/sites' && method === 'GET') {
-      const [allSites, allCategories] = await Promise.all([
+      const [allSites, allCategories, defaultQuickIds] = await Promise.all([
         getSites(env),
         getCategories(env),
+        getDefaultQuickIds(env),
       ]);
 
       return json({
         categories: allCategories,
         sites: allSites,
+        defaultQuickIds,
       });
     }
 
@@ -236,7 +247,7 @@ export default {
       const redirectUri = `${url.origin}/api/auth/callback/github`;
       const ghUrl = `https://github.com/login/oauth/authorize?client_id=${encodeURIComponent(
         env.GITHUB_CLIENT_ID
-      )}&redirect_uri=${encodeURIComponent(redirectUri)}&scope=read:user`;
+      )}&redirect_uri=${encodeURIComponent(redirectUri)}&scope=read:user&prompt=select_account`;
       return Response.redirect(ghUrl, 302);
     }
 
@@ -288,7 +299,7 @@ export default {
         env.GOOGLE_CLIENT_ID
       )}&redirect_uri=${encodeURIComponent(
         redirectUri
-      )}&response_type=code&scope=${encodeURIComponent('openid profile email')}`;
+      )}&response_type=code&scope=${encodeURIComponent('openid profile email')}&prompt=select_account`;
       return Response.redirect(gUrl, 302);
     }
 
@@ -420,13 +431,15 @@ export default {
       }
 
       if (pathname === '/api/admin/overview' && method === 'GET') {
-        const [sites, categories, recommendations, usersIndex, admin] = await Promise.all([
-          getSites(env),
-          getCategories(env),
-          readStore(env, 'recommendations', []),
-          readStore(env, 'usersIndex', []),
-          getAdminAuth(env),
-        ]);
+        const [sites, categories, defaultQuickIds, recommendations, usersIndex, admin] =
+          await Promise.all([
+            getSites(env),
+            getCategories(env),
+            getDefaultQuickIds(env),
+            readStore(env, 'recommendations', []),
+            readStore(env, 'usersIndex', []),
+            getAdminAuth(env),
+          ]);
 
         const users = await Promise.all(
           usersIndex.map(async (u) => {
@@ -446,11 +459,20 @@ export default {
         return json({
           sites,
           categories,
+          defaultQuickIds,
           recommendations,
           users,
           adminUsername: admin.username,
           kvBound: Boolean(env.NAVI_KV),
         });
+      }
+
+      // 后台：更新默认快速访问站点列表
+      if (pathname === '/api/admin/default-quick' && method === 'PUT') {
+        const body = await request.json().catch(() => null);
+        const ids = Array.isArray(body?.quickIds) ? body.quickIds.map(String) : [];
+        await writeStore(env, 'defaultQuickIds', ids);
+        return json({ ok: true, defaultQuickIds: ids });
       }
 
       // 用户管理：查看指定用户明细

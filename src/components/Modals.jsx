@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { Search, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, Pencil, Search, Trash2, X } from 'lucide-react';
 import { CATEGORIES } from '../data/sites';
 import SiteIcon from './SiteIcon';
 
@@ -469,7 +469,7 @@ export function UserLoginModal({ onDemoLogin, onClose, showToast }) {
         <span>{loading === 'google' ? '正在跳转 Google...' : '使用 Google 登录'}</span>
       </button>
       <p style={{ margin: '10px 0 0', fontSize: 12, color: 'var(--sub)', textAlign: 'center' }}>
-        未配置 OAuth 密钥时将自动使用本地云端演示账号同步数据。
+        未登录时，快速访问等个人数据仅保存在当前浏览器本地。
       </p>
     </ModalShell>
   );
@@ -487,13 +487,162 @@ export function SyncMergeModal({
   return (
     <ModalShell title="同步云端数据" onClose={onClose}>
       <p style={{ margin: '0 0 16px', fontSize: 14, color: 'var(--sub)', lineHeight: 1.6 }}>
-        检测到本地浏览器（快速访问 {localQuickCount} 项、我的收藏 {localCount} 项）与云端账号（快速访问 {cloudQuickCount} 项、我的收藏 {cloudCount} 项）数据存在差异，请选择处理方式：
+        检测到本地浏览器（快速访问 {localQuickCount} 项）与云端账号（快速访问 {cloudQuickCount} 项、我的收藏 {cloudCount} 项）数据存在差异。云端与本地相互隔离，选择「仅使用云端」不会覆盖本地数据：
       </p>
       <button type="button" className="primary-btn" onClick={onMerge} style={{ marginBottom: 10 }}>
-        合并本地与云端数据（推荐）
+        合并本地与云端快速访问（推荐）
       </button>
       <button type="button" className="ghost-btn" onClick={onUseCloud}>
-        仅使用云端数据（覆盖本地）
+        仅使用云端数据（保留本地独立）
+      </button>
+    </ModalShell>
+  );
+}
+
+export function ManageUserCategoriesModal({
+  categories = [],
+  onReorder,
+  onRename,
+  onDelete,
+  onClose,
+}) {
+  const [editingCat, setEditingCat] = useState(null);
+  const [editVal, setEditVal] = useState('');
+  const [dragCat, setDragCat] = useState(null);
+
+  const move = (idx, delta) => {
+    const target = idx + delta;
+    if (target < 0 || target >= categories.length) return;
+    const next = [...categories];
+    const [m] = next.splice(idx, 1);
+    next.splice(target, 0, m);
+    onReorder(next);
+  };
+
+  const handleDrop = (targetCat) => {
+    if (!dragCat || dragCat === targetCat) return;
+    const from = categories.indexOf(dragCat);
+    const to = categories.indexOf(targetCat);
+    if (from === -1 || to === -1) return;
+    const next = [...categories];
+    const [m] = next.splice(from, 1);
+    next.splice(to, 0, m);
+    setDragCat(null);
+    onReorder(next);
+  };
+
+  return (
+    <ModalShell title="管理自建分类" onClose={onClose}>
+      {categories.length === 0 ? (
+        <p style={{ margin: '0 0 16px', fontSize: 13.5, color: 'var(--sub)' }}>
+          你还没有自建分类，在「添加收藏」时可随时创建。
+        </p>
+      ) : (
+        <div className="admin-list" style={{ maxHeight: 340, overflowY: 'auto', marginBottom: 14 }}>
+          {categories.map((cat, idx) => (
+            <div
+              key={cat}
+              className="admin-row"
+              draggable={editingCat !== cat}
+              onDragStart={() => setDragCat(cat)}
+              onDragOver={(e) => e.preventDefault()}
+              onDrop={() => handleDrop(cat)}
+              onDragEnd={() => setDragCat(null)}
+              style={{
+                padding: '9px 12px',
+                opacity: dragCat === cat ? 0.5 : 1,
+                cursor: editingCat === cat ? 'default' : 'grab',
+              }}
+            >
+              <span style={{ fontSize: 12, color: 'var(--sub)', width: 22 }}>#{idx + 1}</span>
+              <div className="admin-row-info">
+                {editingCat === cat ? (
+                  <div style={{ display: 'flex', gap: 6 }}>
+                    <input
+                      type="text"
+                      value={editVal}
+                      onChange={(e) => setEditVal(e.target.value)}
+                      style={{
+                        flex: 1,
+                        padding: '5px 9px',
+                        borderRadius: 8,
+                        border: '1px solid var(--edge)',
+                        background: 'var(--card)',
+                        fontSize: 13.5,
+                      }}
+                    />
+                    <button
+                      type="button"
+                      className="primary-btn"
+                      style={{ width: 'auto', height: 30, padding: '0 10px', fontSize: 12.5, borderRadius: 8 }}
+                      onClick={() => {
+                        const nextName = editVal.trim();
+                        if (nextName && nextName !== cat) onRename(cat, nextName);
+                        setEditingCat(null);
+                      }}
+                    >
+                      确定
+                    </button>
+                  </div>
+                ) : (
+                  <b>{cat}</b>
+                )}
+              </div>
+              {editingCat !== cat && (
+                <div className="admin-row-actions">
+                  <button
+                    type="button"
+                    className="icon-btn"
+                    style={{ minWidth: 30, height: 30 }}
+                    disabled={idx === 0}
+                    onClick={() => move(idx, -1)}
+                    title="上移"
+                  >
+                    <ArrowUp size={14} />
+                  </button>
+                  <button
+                    type="button"
+                    className="icon-btn"
+                    style={{ minWidth: 30, height: 30 }}
+                    disabled={idx === categories.length - 1}
+                    onClick={() => move(idx, 1)}
+                    title="下移"
+                  >
+                    <ArrowDown size={14} />
+                  </button>
+                  <button
+                    type="button"
+                    className="icon-btn"
+                    style={{ minWidth: 30, height: 30 }}
+                    onClick={() => {
+                      setEditingCat(cat);
+                      setEditVal(cat);
+                    }}
+                    title="重命名"
+                  >
+                    <Pencil size={14} />
+                  </button>
+                  <button
+                    type="button"
+                    className="icon-btn"
+                    style={{ minWidth: 30, height: 30, color: '#ef4444' }}
+                    onClick={() => {
+                      if (window.confirm(`确定删除自建分类「${cat}」吗？（该分类下的收藏将归入「默认收藏」）`)) {
+                        onDelete(cat);
+                      }
+                    }}
+                    title="删除分类"
+                  >
+                    <Trash2 size={14} />
+                  </button>
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+      <button type="button" className="primary-btn" onClick={onClose}>
+        完成
       </button>
     </ModalShell>
   );
@@ -535,24 +684,38 @@ export function InfoModal({ type, onClose }) {
   const contentMap = {
     dmca: {
       title: '版权与 DMCA',
-      body: 'NavGo 收录的所有第三方网站名称、徽标与链接均归各自权利人所有。若您认为页面中存在侵权或不当链接，请通过右下角意见反馈入口联系我们处理。',
+      body: 'NavGo 收录的所有第三方网站名称、徽标与链接均归各自权利人所有。若您认为页面中存在侵权或不当链接，请发送邮件至站长邮箱联系我们处理。',
+      showEmail: true,
     },
     privacy: {
       title: '隐私政策',
-      body: '本导航页优先将您的个人偏好、快速访问与收藏数据保存在本地浏览器（localStorage）中，不会主动收集您的搜索记录或个人身份信息。',
+      body: '本导航页优先将您的个人偏好与快速访问保存在本地浏览器（localStorage）中；仅在您主动登录 GitHub / Google 账号后，将个人收藏与快速访问加密同步至云端。',
+      showEmail: false,
     },
     sponsor: {
       title: '赞助合作',
       body: '欢迎优质效率工具、AI 产品与开发者服务与我们探讨导航收录与合作推广。',
+      showEmail: true,
     },
   };
   const info = contentMap[type] || contentMap.dmca;
 
   return (
     <ModalShell title={info.title} onClose={onClose}>
-      <p style={{ margin: '0 0 18px', fontSize: 14, color: 'var(--sub)', lineHeight: 1.7 }}>
+      <p style={{ margin: '0 0 14px', fontSize: 14, color: 'var(--sub)', lineHeight: 1.7 }}>
         {info.body}
       </p>
+      {info.showEmail && (
+        <p style={{ margin: '0 0 18px', fontSize: 14, color: 'var(--ink)' }}>
+          站长联系邮箱：
+          <a
+            href="mailto:hello@678345.xyz"
+            style={{ color: 'var(--blue)', fontWeight: 500, textDecoration: 'underline' }}
+          >
+            hello@678345.xyz
+          </a>
+        </p>
+      )}
       <button type="button" className="primary-btn" onClick={onClose}>
         我知道了
       </button>

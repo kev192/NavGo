@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ArrowUp,
   Calendar,
   ChevronDown,
-  ChevronLeft,
   ChevronRight,
   Compass,
+  FolderCog,
   Home,
   LogOut,
   Monitor,
@@ -33,6 +34,7 @@ import CalendarPanel from './components/CalendarPanel';
 import {
   AddFavoriteModal,
   InfoModal,
+  ManageUserCategoriesModal,
   QuickAccessPickerModal,
   RecommendModal,
   SettingsModal,
@@ -79,6 +81,7 @@ function getOrCreateDailyQuoteIdx(date) {
 
 const ADMIN_TOKEN_KEY = 'navi_admin_token';
 const USER_TOKEN_KEY = 'navi_user_token';
+const LOCAL_QUICK_KEY = 'navi_quick_ids_local';
 const SYNCED_USERS_KEY = 'navi_synced_users_v2';
 
 function getUserSyncChoice(userId) {
@@ -113,10 +116,11 @@ export default function App() {
   const [showClock, setShowClock] = useState(() => readStorage('navi_show_clock', true));
   const [openNewTab, setOpenNewTab] = useState(() => readStorage('navi_new_tab', true));
 
-  // 时间与每日一句（每天 0 点后随机生成）
+  // 时间、每日一句、滚动状态
   const [now, setNow] = useState(() => new Date());
   const [quoteIdx, setQuoteIdx] = useState(() => getOrCreateDailyQuoteIdx(new Date()));
   const [calendarOpen, setCalendarOpen] = useState(false);
+  const [showBackTop, setShowBackTop] = useState(false);
 
   // 搜索状态
   const [engineId, setEngineId] = useState(() => localStorage.getItem('navi_engine') || 'google');
@@ -124,19 +128,23 @@ export default function App() {
   const [query, setQuery] = useState('');
   const [suggestVisible, setSuggestVisible] = useState(false);
 
-  // 1) 快速访问（独立保存于 localStorage / 云端，支持从探索或我的收藏挑选、编辑替换及拖动排序）
-  const [quickIds, setQuickIds] = useState(() =>
-    readStorage('navi_quick_ids', DEFAULT_QUICK_IDS)
-  );
-  // 2) 我的收藏（默认为空，不显示系统默认分类与默认网站）
-  const [favoriteIds, setFavoriteIds] = useState(() => readStorage('navi_favorites_v2', []));
-  const [customSites, setCustomSites] = useState(() => readStorage('navi_custom_sites_v2', []));
-  const [customCategories, setCustomCategories] = useState(() =>
-    readStorage('navi_custom_categories_v2', [])
-  );
+  // 本地快速访问与云端快速访问严格隔离（绝不用云端覆盖本地）
+  const [localQuickIds, setLocalQuickIds] = useState(() => {
+    const saved = readStorage(LOCAL_QUICK_KEY, null);
+    if (Array.isArray(saved)) return saved;
+    const legacy = readStorage('navi_quick_ids', null);
+    return Array.isArray(legacy) ? legacy : DEFAULT_QUICK_IDS;
+  });
+  const [cloudQuickIds, setCloudQuickIds] = useState(null);
+
+  // 我的收藏（未登录默认为空，必须登录使用）
+  const [favoriteIds, setFavoriteIds] = useState([]);
+  const [customSites, setCustomSites] = useState([]);
+  const [customCategories, setCustomCategories] = useState([]);
 
   const [editingQuick, setEditingQuick] = useState(false);
-  const [draggedId, setDraggedId] = useState(null);
+  const [draggedQuickId, setDraggedQuickId] = useState(null);
+  const [draggedFavId, setDraggedFavId] = useState(null);
   const [replacingQuickId, setReplacingQuickId] = useState(null);
   const [unstarTarget, setUnstarTarget] = useState(null);
 
@@ -161,17 +169,19 @@ export default function App() {
   const calendarRef = useRef(null);
   const engineRef = useRef(null);
 
+  // 当前生效的快速访问 ID 列表（登录态用云端，未登录态用本地）
+  const activeQuickIds = userProfile ? cloudQuickIds ?? localQuickIds : localQuickIds;
+
   const allSites = useMemo(() => [...serverSites, ...customSites], [serverSites, customSites]);
-  // 系统预设分类（用于首页精选网站 & 探索页）
   const presetCategories = useMemo(() => ['全部', ...serverCategories], [serverCategories]);
 
-  // 我的收藏页面站点（未登录默认为空白，仅在登录状态下展示云端收藏）
+  // 我的收藏页面站点（未登录默认为空白）
   const myFavoriteSites = useMemo(() => {
     if (!userProfile) return [];
     return favoriteIds.map((id) => allSites.find((s) => s.id === id)).filter(Boolean);
   }, [userProfile, favoriteIds, allSites]);
 
-  // 我的收藏页面左侧分类（未登录时仅显示「全部」）
+  // 我的收藏页面左侧分类（按用户自建分类顺序 + 收藏站点所属分类）
   const favoritesCategoryNames = useMemo(() => {
     if (!userProfile) return [];
     const fromFavs = myFavoriteSites.map((s) => s.category).filter(Boolean);
@@ -190,7 +200,7 @@ export default function App() {
     }, 2400);
   };
 
-  // 拉取系统预设分类与站点（所有分类默认游客可见，排序完全由管理后台控制）
+  // 拉取后台配置的默认分类、默认站点与默认快速访问
   useEffect(() => {
     let active = true;
     fetch('/api/sites')
@@ -203,12 +213,29 @@ export default function App() {
         if (Array.isArray(data.categories) && data.categories.length > 0) {
           setServerCategories(data.categories.map((c) => c.name));
         }
+        // 若本地浏览器从未保存过快速访问，使用管理员配置的默认快速访问
+        if (
+          Array.isArray(data.defaultQuickIds) &&
+          !localStorage.getItem(LOCAL_QUICK_KEY) &&
+          !localStorage.getItem('navi_quick_ids')
+        ) {
+          setLocalQuickIds(data.defaultQuickIds);
+        }
       })
       .catch(() => {});
     return () => {
       active = false;
     };
   }, [view]);
+
+  // 监听滚动显示回到顶部按钮
+  useEffect(() => {
+    const onScroll = () => {
+      setShowBackTop(window.scrollY > 360);
+    };
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, []);
 
   // 接收 OAuth 登录回调 URL hash (#auth_token=...)
   useEffect(() => {
@@ -224,7 +251,7 @@ export default function App() {
     }
   }, []);
 
-  // 拉取云端用户数据：仅第一次登录提示合并，记住选择后每次登录不再弹窗
+  // 登录后拉取云端数据：首次登录提示合并还是仅使用云端（绝不覆盖本地），后续直接静默同步云端
   const syncUserOnLogin = async (tk) => {
     try {
       const res = await fetch('/api/user/data', {
@@ -241,6 +268,7 @@ export default function App() {
       setUserProfile(user);
 
       if (!cloudData) {
+        // 云端首次无数据，将当前本地快速访问作为云端初始值上传（本地保持独立）
         await fetch('/api/user/data', {
           method: 'PUT',
           headers: {
@@ -248,19 +276,23 @@ export default function App() {
             Authorization: `Bearer ${tk}`,
           },
           body: JSON.stringify({
-            quickIds,
-            favorites: favoriteIds,
-            customSites,
-            customCategories,
+            quickIds: localQuickIds,
+            favorites: [],
+            customSites: [],
+            customCategories: [],
           }),
         });
+        setCloudQuickIds(localQuickIds);
+        setFavoriteIds([]);
+        setCustomSites([]);
+        setCustomCategories([]);
         saveUserSyncChoice(user.id, 'cloud');
         syncReadyRef.current = true;
-        showToast(`欢迎回来，${user.name}（已同步本地数据至云端）`);
+        showToast(`欢迎回来，${user.name}`);
         return;
       }
 
-      const cloudQuick = Array.isArray(cloudData.quickIds) ? cloudData.quickIds : quickIds;
+      const cloudQuick = Array.isArray(cloudData.quickIds) ? cloudData.quickIds : [];
       const cloudFavs = Array.isArray(cloudData.favorites) ? cloudData.favorites : [];
       const cloudCustomSites = Array.isArray(cloudData.customSites) ? cloudData.customSites : [];
       const cloudCustomCats = Array.isArray(cloudData.customCategories)
@@ -268,35 +300,18 @@ export default function App() {
         : [];
 
       const prevChoice = getUserSyncChoice(user.id);
-      const hasLocalData =
-        quickIds.length > 0 ||
-        favoriteIds.length > 0 ||
-        customSites.length > 0 ||
-        customCategories.length > 0;
-      const hasCloudData =
-        (Array.isArray(cloudData.quickIds) && cloudQuick.length > 0) ||
-        cloudFavs.length > 0 ||
-        cloudCustomSites.length > 0 ||
-        cloudCustomCats.length > 0;
-      const isDifferent =
-        JSON.stringify(quickIds) !== JSON.stringify(cloudQuick) ||
-        JSON.stringify(favoriteIds) !== JSON.stringify(cloudFavs) ||
-        JSON.stringify(customSites) !== JSON.stringify(cloudCustomSites) ||
-        JSON.stringify(customCategories) !== JSON.stringify(cloudCustomCats);
+      const quickDiff = JSON.stringify(localQuickIds) !== JSON.stringify(cloudQuick);
 
-      if (!prevChoice && hasLocalData && hasCloudData && isDifferent) {
+      if (!prevChoice && localQuickIds.length > 0 && cloudQuick.length > 0 && quickDiff) {
         setPendingCloudData(cloudData);
         setModal('syncMerge');
       } else {
-        setQuickIds(cloudQuick);
+        setCloudQuickIds(cloudQuick);
         setFavoriteIds(cloudFavs);
         setCustomSites(cloudCustomSites);
         setCustomCategories(cloudCustomCats);
         if (!prevChoice) saveUserSyncChoice(user.id, 'cloud');
         syncReadyRef.current = true;
-        if (!prevChoice) {
-          showToast(`已同步 ${user.name} 的云端数据`);
-        }
       }
     } catch {
       // 忽略网络错误
@@ -309,17 +324,18 @@ export default function App() {
     } else {
       syncReadyRef.current = false;
       setUserProfile(null);
+      setCloudQuickIds(null);
     }
   }, [userToken]);
 
-  // 本地持久化 & 已登录自动同步云端
+  // 本地快速访问持久化（独立保存，绝不被云端覆盖）
   useEffect(() => {
-    localStorage.setItem('navi_quick_ids', JSON.stringify(quickIds));
-    localStorage.setItem('navi_favorites_v2', JSON.stringify(favoriteIds));
-    localStorage.setItem('navi_custom_sites_v2', JSON.stringify(customSites));
-    localStorage.setItem('navi_custom_categories_v2', JSON.stringify(customCategories));
+    localStorage.setItem(LOCAL_QUICK_KEY, JSON.stringify(localQuickIds));
+  }, [localQuickIds]);
 
-    if (!userToken || !syncReadyRef.current) return;
+  // 已登录状态下变更云端数据时自动同步到云端（不动 localQuickIds）
+  useEffect(() => {
+    if (!userToken || !syncReadyRef.current || cloudQuickIds === null) return;
     const timer = setTimeout(() => {
       fetch('/api/user/data', {
         method: 'PUT',
@@ -328,7 +344,7 @@ export default function App() {
           Authorization: `Bearer ${userToken}`,
         },
         body: JSON.stringify({
-          quickIds,
+          quickIds: cloudQuickIds,
           favorites: favoriteIds,
           customSites,
           customCategories,
@@ -336,7 +352,7 @@ export default function App() {
       }).catch(() => {});
     }, 300);
     return () => clearTimeout(timer);
-  }, [quickIds, favoriteIds, customSites, customCategories, userToken]);
+  }, [cloudQuickIds, favoriteIds, customSites, customCategories, userToken]);
 
   // 同步主题到 documentElement
   useEffect(() => {
@@ -372,7 +388,6 @@ export default function App() {
     localStorage.setItem('navi_engine', engineId);
   }, [engineId]);
 
-  // 时钟每 15 秒更新，并在跨过 0 点时自动随机刷新每日一句
   useEffect(() => {
     const timer = setInterval(() => {
       const current = new Date();
@@ -386,7 +401,6 @@ export default function App() {
     return () => clearInterval(timer);
   }, []);
 
-  // 点击外部关闭浮层
   useEffect(() => {
     const onDocClick = (e) => {
       if (calendarRef.current && !calendarRef.current.contains(e.target)) {
@@ -460,11 +474,11 @@ export default function App() {
 
   // 快速访问列表
   const quickSites = useMemo(
-    () => quickIds.map((id) => allSites.find((s) => s.id === id)).filter(Boolean),
-    [quickIds, allSites]
+    () => activeQuickIds.map((id) => allSites.find((s) => s.id === id)).filter(Boolean),
+    [activeQuickIds, allSites]
   );
 
-  // 精选网站 = 探索的只显示 2 行 8 个的版本，排序完全参照探索（serverSites 顺序）
+  // 精选网站 = 探索的只显示 2 行 8 个版本
   const homeFeaturedSites = useMemo(() => {
     const list =
       homeCategory === '全部'
@@ -512,7 +526,21 @@ export default function App() {
     return list;
   }, [browseCategorySites, browseTag, browseQuery]);
 
-  // 星标收藏/取消收藏（必须先登录；已收藏时弹出确认框，防止误删）
+  // 更新当前快速访问列表（登录态改云端，未登录态改本地，互不干扰）
+  const updateActiveQuickIds = (updater) => {
+    if (userProfile) {
+      setCloudQuickIds((prev) => {
+        const base = prev ?? localQuickIds;
+        return typeof updater === 'function' ? updater(base) : updater;
+      });
+    } else {
+      setLocalQuickIds((prev) =>
+        typeof updater === 'function' ? updater(prev) : updater
+      );
+    }
+  };
+
+  // 星标收藏/取消收藏（必须登录）
   const toggleFavorite = (site) => {
     if (!userProfile) {
       showToast('请先登录后再收藏网站');
@@ -538,7 +566,7 @@ export default function App() {
     showToast('已取消收藏并从我的收藏移除');
   };
 
-  // 我的收藏：用户自己添加网站、自建分类与标签
+  // 我的收藏：用户自建网站、自建分类与标签
   const handleAddFavoriteSite = (payload) => {
     const id = `fav-${Date.now()}`;
     const newSite = {
@@ -558,12 +586,52 @@ export default function App() {
     showToast(`已添加「${payload.name}」到我的收藏`);
   };
 
-  // 快速访问：从探索或我的收藏选择网站添加或替换
+  // 我的收藏页面卡片拖动排序
+  const handleDropFavoriteReorder = (targetId) => {
+    if (!draggedFavId || draggedFavId === targetId) return;
+    setFavoriteIds((prev) => {
+      const fromIdx = prev.indexOf(draggedFavId);
+      const toIdx = prev.indexOf(targetId);
+      if (fromIdx === -1 || toIdx === -1) return prev;
+      const next = [...prev];
+      const [moved] = next.splice(fromIdx, 1);
+      next.splice(toIdx, 0, moved);
+      return next;
+    });
+    setDraggedFavId(null);
+    showToast('收藏排序已更新');
+  };
+
+  // 用户自建分类排序、重命名与删除
+  const handleReorderUserCategories = (nextCats) => {
+    setCustomCategories(nextCats);
+  };
+
+  const handleRenameUserCategory = (oldName, newName) => {
+    setCustomCategories((prev) =>
+      Array.from(new Set(prev.map((c) => (c === oldName ? newName : c))))
+    );
+    setCustomSites((prev) =>
+      prev.map((s) => (s.category === oldName ? { ...s, category: newName } : s))
+    );
+    if (browseCategory === oldName) setBrowseCategory(newName);
+    showToast('自建分类已重命名');
+  };
+
+  const handleDeleteUserCategory = (catName) => {
+    setCustomCategories((prev) => prev.filter((c) => c !== catName));
+    setCustomSites((prev) =>
+      prev.map((s) => (s.category === catName ? { ...s, category: '默认收藏' } : s))
+    );
+    if (browseCategory === catName) setBrowseCategory('全部');
+    showToast(`已删除分类「${catName}」`);
+  };
+
+  // 快速访问选择/替换
   const handlePickQuickSite = (site) => {
     if (replacingQuickId) {
-      setQuickIds((prev) => {
+      updateActiveQuickIds((prev) => {
         if (prev.includes(site.id) && site.id !== replacingQuickId) {
-          // 若目标已存在且不是当前位置，先移除旧位置再替换
           return prev
             .filter((id) => id !== site.id)
             .map((id) => (id === replacingQuickId ? site.id : id));
@@ -575,7 +643,7 @@ export default function App() {
       return;
     }
 
-    setQuickIds((prev) => {
+    updateActiveQuickIds((prev) => {
       if (prev.includes(site.id)) {
         showToast(`「${site.name}」已在快速访问中`);
         return prev;
@@ -586,26 +654,14 @@ export default function App() {
   };
 
   const removeQuickSite = (id) => {
-    setQuickIds((prev) => prev.filter((item) => item !== id));
+    updateActiveQuickIds((prev) => prev.filter((item) => item !== id));
     showToast('已从快速访问移除');
   };
 
-  const moveQuickOrder = (id, delta) => {
-    setQuickIds((prev) => {
-      const idx = prev.indexOf(id);
-      const target = idx + delta;
-      if (idx === -1 || target < 0 || target >= prev.length) return prev;
-      const next = [...prev];
-      const [moved] = next.splice(idx, 1);
-      next.splice(target, 0, moved);
-      return next;
-    });
-  };
-
   const handleDropQuickReorder = (targetId) => {
-    if (!draggedId || draggedId === targetId) return;
-    setQuickIds((prev) => {
-      const fromIdx = prev.indexOf(draggedId);
+    if (!draggedQuickId || draggedQuickId === targetId) return;
+    updateActiveQuickIds((prev) => {
+      const fromIdx = prev.indexOf(draggedQuickId);
       const toIdx = prev.indexOf(targetId);
       if (fromIdx === -1 || toIdx === -1) return prev;
       const next = [...prev];
@@ -613,15 +669,13 @@ export default function App() {
       next.splice(toIdx, 0, moved);
       return next;
     });
-    setDraggedId(null);
+    setDraggedQuickId(null);
   };
 
-  // 合并本地与云端数据（仅第一次登录提示确认）
+  // 合并本地与云端快速访问（仅写回云端，不动本地 localQuickIds）
   const handleMergeCloud = async () => {
     if (!pendingCloudData) return;
-    const cloudQuick = Array.isArray(pendingCloudData.quickIds)
-      ? pendingCloudData.quickIds
-      : quickIds;
+    const cloudQuick = Array.isArray(pendingCloudData.quickIds) ? pendingCloudData.quickIds : [];
     const cloudFavs = Array.isArray(pendingCloudData.favorites) ? pendingCloudData.favorites : [];
     const cloudCustomSites = Array.isArray(pendingCloudData.customSites)
       ? pendingCloudData.customSites
@@ -630,19 +684,11 @@ export default function App() {
       ? pendingCloudData.customCategories
       : [];
 
-    const mergedQuick = Array.from(new Set([...quickIds, ...cloudQuick]));
-    const mergedFavs = Array.from(new Set([...favoriteIds, ...cloudFavs]));
-    const siteMap = new Map();
-    [...customSites, ...cloudCustomSites].forEach((s) => {
-      if (s?.id && !siteMap.has(s.id)) siteMap.set(s.id, s);
-    });
-    const mergedSites = Array.from(siteMap.values());
-    const mergedCats = Array.from(new Set([...customCategories, ...cloudCustomCats]));
-
-    setQuickIds(mergedQuick);
-    setFavoriteIds(mergedFavs);
-    setCustomSites(mergedSites);
-    setCustomCategories(mergedCats);
+    const mergedQuick = Array.from(new Set([...localQuickIds, ...cloudQuick]));
+    setCloudQuickIds(mergedQuick);
+    setFavoriteIds(cloudFavs);
+    setCustomSites(cloudCustomSites);
+    setCustomCategories(cloudCustomCats);
     if (userProfile?.id) saveUserSyncChoice(userProfile.id, 'merged');
     setPendingCloudData(null);
     setModal(null);
@@ -656,17 +702,18 @@ export default function App() {
       },
       body: JSON.stringify({
         quickIds: mergedQuick,
-        favorites: mergedFavs,
-        customSites: mergedSites,
-        customCategories: mergedCats,
+        favorites: cloudFavs,
+        customSites: cloudCustomSites,
+        customCategories: cloudCustomCats,
       }),
     }).catch(() => {});
-    showToast('已合并本地与云端数据（后续登录将自动同步）');
+    showToast('已合并到云端账号（本地数据独立保留）');
   };
 
   const handleUseCloudOnly = () => {
     if (!pendingCloudData) return;
-    if (Array.isArray(pendingCloudData.quickIds)) setQuickIds(pendingCloudData.quickIds);
+    const cloudQuick = Array.isArray(pendingCloudData.quickIds) ? pendingCloudData.quickIds : [];
+    setCloudQuickIds(cloudQuick);
     setFavoriteIds(
       Array.isArray(pendingCloudData.favorites) ? pendingCloudData.favorites : []
     );
@@ -680,25 +727,26 @@ export default function App() {
     setPendingCloudData(null);
     setModal(null);
     syncReadyRef.current = true;
-    showToast('已应用云端数据（后续登录将自动同步）');
+    showToast('已加载云端数据（本地数据独立保留）');
   };
 
   const handleUserLogout = () => {
     localStorage.removeItem(USER_TOKEN_KEY);
     setUserToken('');
     setUserProfile(null);
+    setCloudQuickIds(null);
     syncReadyRef.current = false;
     setFavoriteIds([]);
     setCustomSites([]);
     setCustomCategories([]);
     setBrowseCategory('全部');
-    showToast('已退出登录');
+    showToast('已退出登录（已切回本地浏览器数据）');
   };
 
   const handleExportFavorites = () => {
     const data = {
       exportedAt: new Date().toISOString(),
-      quickIds,
+      quickIds: activeQuickIds,
       favorites: favoriteIds,
       customSites,
       customCategories,
@@ -710,7 +758,7 @@ export default function App() {
     a.download = 'navgo-favorites.json';
     a.click();
     URL.revokeObjectURL(url);
-    showToast('收藏数据已导出');
+    showToast('数据已导出');
   };
 
   const handleImportFavorites = (file) => {
@@ -718,11 +766,13 @@ export default function App() {
     reader.onload = () => {
       try {
         const parsed = JSON.parse(String(reader.result || '{}'));
-        if (Array.isArray(parsed.quickIds)) setQuickIds(parsed.quickIds);
-        if (Array.isArray(parsed.favorites)) setFavoriteIds(parsed.favorites);
-        if (Array.isArray(parsed.customSites)) setCustomSites(parsed.customSites);
-        if (Array.isArray(parsed.customCategories)) setCustomCategories(parsed.customCategories);
-        showToast('收藏数据已成功导入');
+        if (Array.isArray(parsed.quickIds)) updateActiveQuickIds(parsed.quickIds);
+        if (userProfile) {
+          if (Array.isArray(parsed.favorites)) setFavoriteIds(parsed.favorites);
+          if (Array.isArray(parsed.customSites)) setCustomSites(parsed.customSites);
+          if (Array.isArray(parsed.customCategories)) setCustomCategories(parsed.customCategories);
+        }
+        showToast('数据已成功导入');
       } catch {
         showToast('JSON 文件格式无效');
       }
@@ -763,118 +813,120 @@ export default function App() {
         style={{ backgroundImage: 'url(/dawn.webp)' }}
       />
 
-      {/* 顶部导航栏 */}
-      <header className="topbar">
-        <a
-          href="#home"
-          className="brand"
-          onClick={(e) => {
-            e.preventDefault();
-            switchView('home');
-          }}
-        >
-          <img src="/navgo-icon.png" alt="NavGo" style={{ borderRadius: 10 }} />
-          <span>NavGo</span>
-        </a>
+      {/* 管理后台页面隐藏前台顶部导航栏 */}
+      {view !== 'admin' && (
+        <header className="topbar">
+          <a
+            href="#home"
+            className="brand"
+            onClick={(e) => {
+              e.preventDefault();
+              switchView('home');
+            }}
+          >
+            <img src="/navgo-icon.png" alt="NavGo" style={{ borderRadius: 10 }} />
+            <span>NavGo</span>
+          </a>
 
-        <nav className="pill-nav" aria-label="主导航">
-          <button
-            type="button"
-            className={view === 'home' ? 'on' : ''}
-            onClick={() => switchView('home')}
-          >
-            <Home size={16} strokeWidth={1.9} />
-            <span>起始页</span>
-          </button>
-          <button
-            type="button"
-            className={view === 'explore' ? 'on' : ''}
-            onClick={() => switchView('explore')}
-          >
-            <Compass size={16} strokeWidth={1.9} />
-            <span>探索</span>
-          </button>
-          <button
-            type="button"
-            className={view === 'favorites' ? 'on' : ''}
-            onClick={() => switchView('favorites')}
-          >
-            <Star size={16} strokeWidth={1.9} />
-            <span>我的收藏</span>
-          </button>
-        </nav>
-
-        <div className="actions">
-          <button
-            type="button"
-            className="icon-btn"
-            title="推荐网站"
-            aria-label="推荐网站"
-            onClick={() => setModal('recommend')}
-          >
-            <Plus size={19} strokeWidth={1.85} />
-          </button>
-          <button
-            type="button"
-            className="icon-btn"
-            title={
-              themeMode === 'light'
-                ? '当前：浅色（点击切换深色）'
-                : themeMode === 'dark'
-                ? '当前：深色（点击切换跟随系统）'
-                : '当前：跟随系统（点击切换浅色）'
-            }
-            aria-label="切换主题"
-            onClick={toggleTheme}
-          >
-            {themeMode === 'light' ? (
-              <Sun size={19} strokeWidth={1.85} />
-            ) : themeMode === 'dark' ? (
-              <Moon size={19} strokeWidth={1.85} />
-            ) : (
-              <Monitor size={19} strokeWidth={1.85} />
-            )}
-          </button>
-          <button
-            type="button"
-            className="icon-btn"
-            title="偏好设置"
-            aria-label="偏好设置"
-            onClick={() => setModal('settings')}
-          >
-            <SlidersHorizontal size={19} strokeWidth={1.85} />
-          </button>
-          {userProfile ? (
+          <nav className="pill-nav" aria-label="主导航">
             <button
               type="button"
-              className="login-btn"
-              title="点击退出登录"
-              onClick={handleUserLogout}
+              className={view === 'home' ? 'on' : ''}
+              onClick={() => switchView('home')}
             >
-              {userProfile.avatar ? (
-                <img
-                  src={userProfile.avatar}
-                  alt=""
-                  style={{ width: 20, height: 20, borderRadius: '50%' }}
-                />
+              <Home size={16} strokeWidth={1.9} />
+              <span>起始页</span>
+            </button>
+            <button
+              type="button"
+              className={view === 'explore' ? 'on' : ''}
+              onClick={() => switchView('explore')}
+            >
+              <Compass size={16} strokeWidth={1.9} />
+              <span>探索</span>
+            </button>
+            <button
+              type="button"
+              className={view === 'favorites' ? 'on' : ''}
+              onClick={() => switchView('favorites')}
+            >
+              <Star size={16} strokeWidth={1.9} />
+              <span>我的收藏</span>
+            </button>
+          </nav>
+
+          <div className="actions">
+            <button
+              type="button"
+              className="icon-btn"
+              title="推荐网站"
+              aria-label="推荐网站"
+              onClick={() => setModal('recommend')}
+            >
+              <Plus size={19} strokeWidth={1.85} />
+            </button>
+            <button
+              type="button"
+              className="icon-btn"
+              title={
+                themeMode === 'light'
+                  ? '当前：浅色（点击切换深色）'
+                  : themeMode === 'dark'
+                  ? '当前：深色（点击切换跟随系统）'
+                  : '当前：跟随系统（点击切换浅色）'
+              }
+              aria-label="切换主题"
+              onClick={toggleTheme}
+            >
+              {themeMode === 'light' ? (
+                <Sun size={19} strokeWidth={1.85} />
+              ) : themeMode === 'dark' ? (
+                <Moon size={19} strokeWidth={1.85} />
               ) : (
-                <User size={16} strokeWidth={1.85} />
+                <Monitor size={19} strokeWidth={1.85} />
               )}
-              <span>{userProfile.name}</span>
-              <LogOut size={14} style={{ opacity: 0.65 }} />
             </button>
-          ) : (
             <button
               type="button"
-              className="login-btn"
-              onClick={() => setModal('userLogin')}
+              className="icon-btn"
+              title="偏好设置"
+              aria-label="偏好设置"
+              onClick={() => setModal('settings')}
             >
-              <User size={16} strokeWidth={1.85} />
-              <span>登录</span>
+              <SlidersHorizontal size={19} strokeWidth={1.85} />
             </button>
-          )}
-        </div>
-      </header>
+            {userProfile ? (
+              <button
+                type="button"
+                className="login-btn"
+                title="点击退出登录"
+                onClick={handleUserLogout}
+              >
+                {userProfile.avatar ? (
+                  <img
+                    src={userProfile.avatar}
+                    alt=""
+                    style={{ width: 20, height: 20, borderRadius: '50%' }}
+                  />
+                ) : (
+                  <User size={16} strokeWidth={1.85} />
+                )}
+                <span>{userProfile.name}</span>
+                <LogOut size={14} style={{ opacity: 0.65 }} />
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="login-btn"
+                onClick={() => setModal('userLogin')}
+              >
+                <User size={16} strokeWidth={1.85} />
+                <span>登录</span>
+              </button>
+            )}
+          </div>
+        </header>
+      )}
 
       {/* 主内容区 */}
       <main className="container">
@@ -997,7 +1049,7 @@ export default function App() {
               </div>
             </section>
 
-            {/* 快速访问（支持从探索/我的收藏选取、编辑态替换与拖动/按钮调序） */}
+            {/* 快速访问（编辑态仅保留鼠标拖动调序 + 替换 + 删除） */}
             <section className="shortcuts">
               <div className="row">
                 <h2>快速访问</h2>
@@ -1012,39 +1064,21 @@ export default function App() {
               </div>
 
               <div className="shortcuts-grid">
-                {quickSites.map((site, idx) => (
+                {quickSites.map((site) => (
                   <div
                     key={site.id}
-                    className={`shortcut-cell${draggedId === site.id ? ' dragging' : ''}`}
+                    className={`shortcut-cell${draggedQuickId === site.id ? ' dragging' : ''}`}
                     draggable={editingQuick}
-                    onDragStart={() => setDraggedId(site.id)}
+                    onDragStart={() => setDraggedQuickId(site.id)}
                     onDragOver={(e) => {
                       if (editingQuick) e.preventDefault();
                     }}
                     onDrop={() => handleDropQuickReorder(site.id)}
-                    onDragEnd={() => setDraggedId(null)}
+                    onDragEnd={() => setDraggedQuickId(null)}
                   >
                     {editingQuick && (
                       <>
                         <div className="shortcut-move-bar">
-                          <button
-                            type="button"
-                            className="shortcut-move-btn"
-                            disabled={idx === 0}
-                            aria-label="前移"
-                            onClick={() => moveQuickOrder(site.id, -1)}
-                          >
-                            <ChevronLeft size={12} />
-                          </button>
-                          <button
-                            type="button"
-                            className="shortcut-move-btn"
-                            disabled={idx === quickSites.length - 1}
-                            aria-label="后移"
-                            onClick={() => moveQuickOrder(site.id, 1)}
-                          >
-                            <ChevronRight size={12} />
-                          </button>
                           <button
                             type="button"
                             className="shortcut-move-btn"
@@ -1073,6 +1107,7 @@ export default function App() {
                       target={linkTarget}
                       rel="noopener noreferrer"
                       className="shortcut-item"
+                      title={editingQuick ? '拖动调整顺序，点击替换网站' : site.desc || site.name}
                       onClick={(e) => {
                         if (editingQuick) {
                           e.preventDefault();
@@ -1103,7 +1138,7 @@ export default function App() {
               </div>
             </section>
 
-            {/* 精选网站（= 探索的前 8 个版本，排序完全参照探索） */}
+            {/* 精选网站（= 探索的前 8 个版本） */}
             <section className="directory">
               <div className="row">
                 <h2>精选网站</h2>
@@ -1141,11 +1176,12 @@ export default function App() {
                         target={linkTarget}
                         rel="noopener noreferrer"
                         className="card-link"
+                        title={site.desc}
                       >
                         <SiteIcon site={site} />
                         <div className="card-info">
                           <b>{site.name}</b>
-                          <small>{site.desc}</small>
+                          <small title={site.desc}>{site.desc}</small>
                         </div>
                       </a>
                       <button
@@ -1202,21 +1238,33 @@ export default function App() {
                     <Plus size={14} />
                   </button>
                 ) : (
-                  <button
-                    type="button"
-                    className="row-action"
-                    onClick={() => {
-                      if (!userProfile) {
-                        showToast('请先登录后再添加收藏');
-                        setModal('userLogin');
-                        return;
-                      }
-                      setModal('addFavorite');
-                    }}
-                  >
-                    <span>添加收藏</span>
-                    <Plus size={14} />
-                  </button>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                    {userProfile && customCategories.length > 0 && (
+                      <button
+                        type="button"
+                        className="row-action"
+                        onClick={() => setModal('manageUserCategories')}
+                      >
+                        <FolderCog size={14} />
+                        <span>管理分类</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className="row-action"
+                      onClick={() => {
+                        if (!userProfile) {
+                          showToast('请先登录后再添加收藏');
+                          setModal('userLogin');
+                          return;
+                        }
+                        setModal('addFavorite');
+                      }}
+                    >
+                      <span>添加收藏</span>
+                      <Plus size={14} />
+                    </button>
+                  </div>
                 )}
               </div>
 
@@ -1257,25 +1305,48 @@ export default function App() {
                     <div className="cards">
                       {filteredBrowseSites.map((site) => {
                         const starred = Boolean(userProfile) && favoriteIds.includes(site.id);
+                        const canDragFav = view === 'favorites' && !browseQuery.trim() && !browseTag;
                         return (
-                          <article key={site.id} className="card">
+                          <article
+                            key={site.id}
+                            className="card"
+                            draggable={canDragFav}
+                            onDragStart={() => {
+                              if (canDragFav) setDraggedFavId(site.id);
+                            }}
+                            onDragOver={(e) => {
+                              if (canDragFav) e.preventDefault();
+                            }}
+                            onDrop={() => {
+                              if (canDragFav) handleDropFavoriteReorder(site.id);
+                            }}
+                            onDragEnd={() => setDraggedFavId(null)}
+                            style={
+                              draggedFavId === site.id
+                                ? { opacity: 0.45 }
+                                : canDragFav
+                                ? { cursor: 'grab' }
+                                : undefined
+                            }
+                          >
                             <a
                               href={site.url}
                               target={linkTarget}
                               rel="noopener noreferrer"
                               className="card-link"
+                              title={site.desc}
                             >
                               <SiteIcon site={site} />
                               <div className="card-info">
                                 <b>{site.name}</b>
-                                <small>{site.desc}</small>
+                                <small title={site.desc}>{site.desc}</small>
                               </div>
                             </a>
                             <button
                               type="button"
                               className={`star-btn${starred ? ' gold' : ''}`}
                               aria-label={starred ? '取消收藏' : '收藏'}
-                              onClick={() => toggleFavorite(site.id)}
+                              onClick={() => toggleFavorite(site)}
                             >
                               <Star size={16} strokeWidth={1.8} />
                             </button>
@@ -1328,22 +1399,37 @@ export default function App() {
         )}
       </main>
 
-      {/* 页脚（单独放置管理后台入口） */}
-      <footer className="footer">
-        <span>© 2026 NavGo</span>
-        <button type="button" onClick={() => setModal('dmca')}>
-          版权与 DMCA
+      {/* 页脚（管理后台页面不渲染前台页脚） */}
+      {view !== 'admin' && (
+        <footer className="footer">
+          <span>© 2026 NavGo</span>
+          <button type="button" onClick={() => setModal('dmca')}>
+            版权与 DMCA
+          </button>
+          <button type="button" onClick={() => setModal('privacy')}>
+            隐私政策
+          </button>
+          <button type="button" onClick={() => setModal('sponsor')}>
+            赞助合作
+          </button>
+          <button type="button" onClick={() => switchView('admin')}>
+            管理后台
+          </button>
+        </footer>
+      )}
+
+      {/* 向下滚动时右下角显示回到顶部按钮 */}
+      {showBackTop && view !== 'admin' && (
+        <button
+          type="button"
+          className="back-to-top"
+          title="回到顶部"
+          aria-label="回到顶部"
+          onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
+        >
+          <ArrowUp size={18} strokeWidth={2} />
         </button>
-        <button type="button" onClick={() => setModal('privacy')}>
-          隐私政策
-        </button>
-        <button type="button" onClick={() => setModal('sponsor')}>
-          赞助合作
-        </button>
-        <button type="button" onClick={() => switchView('admin')}>
-          管理后台
-        </button>
-      </footer>
+      )}
 
       {/* 弹窗 */}
       {modal === 'settings' && (
@@ -1368,6 +1454,16 @@ export default function App() {
         />
       )}
 
+      {modal === 'manageUserCategories' && (
+        <ManageUserCategoriesModal
+          categories={customCategories}
+          onReorder={handleReorderUserCategories}
+          onRename={handleRenameUserCategory}
+          onDelete={handleDeleteUserCategory}
+          onClose={() => setModal(null)}
+        />
+      )}
+
       {modal === 'quickPicker' && (
         <QuickAccessPickerModal
           title={replacingQuickId ? '替换快速访问网站' : '添加到快速访问'}
@@ -1375,7 +1471,7 @@ export default function App() {
           exploreCategories={serverCategories}
           favoriteSites={myFavoriteSites}
           favoriteCategories={favoritesCategoryNames}
-          existingQuickIds={quickIds}
+          existingQuickIds={activeQuickIds}
           onSelect={handlePickQuickSite}
           onClose={() => {
             setReplacingQuickId(null);
@@ -1397,7 +1493,7 @@ export default function App() {
 
       {modal === 'syncMerge' && pendingCloudData && (
         <SyncMergeModal
-          localQuickCount={quickIds.length}
+          localQuickCount={localQuickIds.length}
           cloudQuickCount={
             Array.isArray(pendingCloudData.quickIds) ? pendingCloudData.quickIds.length : 0
           }
