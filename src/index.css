@@ -1443,8 +1443,8 @@ footer.footer a:hover {
   }
 
   main.container {
-    padding: 0 16px;
-    padding-bottom: 60px;
+    min-height: auto;
+    padding: 0 16px 12px;
   }
 
   .hero {
@@ -1539,7 +1539,7 @@ footer.footer a:hover {
   }
 
   footer.footer {
-    padding: 58px 20px 96px;
+    padding: 28px 20px 88px;
   }
 }
 
