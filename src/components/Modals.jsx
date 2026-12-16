@@ -438,7 +438,7 @@ export function RecommendModal({ turnstileSiteKey = '', onSubmit, onClose }) {
   );
 }
 
-export function UserLoginModal({ onDemoLogin, onClose, showToast }) {
+export function UserLoginModal({ siteName = 'NavGo', onDemoLogin, onClose, showToast }) {
   const [loading, setLoading] = useState('');
 
   const startLogin = async (provider) => {
@@ -470,42 +470,59 @@ export function UserLoginModal({ onDemoLogin, onClose, showToast }) {
   };
 
   return (
-    <ModalShell title="登录 NavGo" onClose={onClose}>
-      <p style={{ margin: '0 0 16px', fontSize: 13.5, color: 'var(--sub)' }}>
-        收藏随你走，在每台设备接着用。登录后可同步快速访问、我的收藏及个人自定义分类。
-      </p>
-      <button
-        type="button"
-        className="login-provider"
-        disabled={Boolean(loading)}
-        onClick={() => startLogin('github')}
-      >
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor">
-          <path d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0 1 12 6.844a9.59 9.59 0 0 1 2.504.337c1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.02 10.02 0 0 0 22 12.017C22 6.484 17.522 2 12 2Z" />
-        </svg>
-        <span>{loading === 'github' ? '正在跳转 GitHub...' : '使用 GitHub 登录'}</span>
-      </button>
-      <button
-        type="button"
-        className="login-provider"
-        disabled={Boolean(loading)}
-        onClick={() => startLogin('google')}
-      >
-        <img src="/google-color.svg" alt="" style={{ width: 18, height: 18 }} />
-        <span>{loading === 'google' ? '正在跳转 Google...' : '使用 Google 登录'}</span>
-      </button>
-      <p style={{ margin: '10px 0 0', fontSize: 12, color: 'var(--sub)', textAlign: 'center' }}>
-        未登录时，快速访问等个人数据仅保存在当前浏览器本地。
-      </p>
-    </ModalShell>
+    <div className="modal-backdrop" onClick={onClose}>
+      <div className="modal-box login-modal-box" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true">
+        <button
+          type="button"
+          className="modal-close login-close"
+          onClick={onClose}
+          aria-label="关闭"
+        >
+          <X size={18} />
+        </button>
+
+        <div className="login-hero">
+          <img src="/navgo-icon.png" alt={siteName} />
+          <h3>登录 {siteName}</h3>
+          <p>收藏随你走，在每台设备接着用</p>
+        </div>
+
+        <div className="login-providers">
+          <button
+            type="button"
+            className="login-provider"
+            disabled={Boolean(loading)}
+            onClick={() => startLogin('github')}
+          >
+            <svg width="19" height="19" viewBox="0 0 24 24" fill="currentColor">
+              <path d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0 1 12 6.844a9.59 9.59 0 0 1 2.504.337c1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.02 10.02 0 0 0 22 12.017C22 6.484 17.522 2 12 2Z" />
+            </svg>
+            <span>{loading === 'github' ? '正在跳转 GitHub...' : '使用 GitHub 登录'}</span>
+          </button>
+          <button
+            type="button"
+            className="login-provider"
+            disabled={Boolean(loading)}
+            onClick={() => startLogin('google')}
+          >
+            <img src="/google-color.svg" alt="" style={{ width: 19, height: 19 }} />
+            <span>{loading === 'google' ? '正在跳转 Google...' : '使用 Google 登录'}</span>
+          </button>
+        </div>
+
+        <p className="login-note">
+          登录后可跨设备同步快速访问、我的收藏与自建分类；未登录时，快速访问、我的收藏等个人数据仅保存在当前浏览器本地。
+        </p>
+      </div>
+    </div>
   );
 }
 
 export function SyncMergeModal({
   localQuickCount = 0,
   cloudQuickCount = 0,
-  localCount,
-  cloudCount,
+  localCount = 0,
+  cloudCount = 0,
   onMerge,
   onUseCloud,
   onClose,
@@ -513,10 +530,10 @@ export function SyncMergeModal({
   return (
     <ModalShell title="同步云端数据" onClose={onClose}>
       <p style={{ margin: '0 0 16px', fontSize: 14, color: 'var(--sub)', lineHeight: 1.6 }}>
-        检测到本地浏览器（快速访问 {localQuickCount} 项）与云端账号（快速访问 {cloudQuickCount} 项、我的收藏 {cloudCount} 项）数据存在差异。云端与本地相互隔离，选择「仅使用云端」不会覆盖本地数据：
+        检测到本地浏览器（快速访问 {localQuickCount} 项、我的收藏 {localCount} 项）与云端账号（快速访问 {cloudQuickCount} 项、我的收藏 {cloudCount} 项）均有数据。云端与本地相互隔离，选择「仅使用云端」不会覆盖本地数据：
       </p>
       <button type="button" className="primary-btn" onClick={onMerge} style={{ marginBottom: 10 }}>
-        合并本地与云端快速访问（推荐）
+        合并本地与云端数据（推荐）
       </button>
       <button type="button" className="ghost-btn" onClick={onUseCloud}>
         仅使用云端数据（保留本地独立）
@@ -709,7 +726,7 @@ export function UnstarConfirmModal({ site, onConfirm, onClose }) {
 export function InfoModal({ type, onClose }) {
   const contentMap = {
     dmca: {
-      title: '版权与 DMCA',
+      title: '版权声明',
       body: 'NavGo 收录的所有第三方网站名称、徽标与链接均归各自权利人所有。若您认为页面中存在侵权或不当链接，请发送邮件至站长邮箱联系我们处理。',
       showEmail: true,
     },

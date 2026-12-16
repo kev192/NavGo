@@ -82,7 +82,10 @@ function getOrCreateDailyQuoteIdx(date) {
 const ADMIN_TOKEN_KEY = 'navi_admin_token';
 const USER_TOKEN_KEY = 'navi_user_token';
 const LOCAL_QUICK_KEY = 'navi_quick_ids_local';
-const SYNCED_USERS_KEY = 'navi_synced_users_v2';
+const LOCAL_FAVS_KEY = 'navi_favorites_local';
+const LOCAL_CUSTOM_SITES_KEY = 'navi_custom_sites_local';
+const LOCAL_CUSTOM_CATS_KEY = 'navi_custom_categories_local';
+const SYNCED_USERS_KEY = 'navi_synced_users_v3';
 
 function getUserSyncChoice(userId) {
   try {
@@ -140,19 +143,27 @@ export default function App() {
   const [query, setQuery] = useState('');
   const [suggestVisible, setSuggestVisible] = useState(false);
 
-  // 本地快速访问与云端快速访问严格隔离（绝不用云端覆盖本地）
+  // 本地数据与云端数据严格隔离（绝不用云端覆盖本地）
   const [localQuickIds, setLocalQuickIds] = useState(() => {
     const saved = readStorage(LOCAL_QUICK_KEY, null);
     if (Array.isArray(saved)) return saved;
     const legacy = readStorage('navi_quick_ids', null);
     return Array.isArray(legacy) ? legacy : DEFAULT_QUICK_IDS;
   });
-  const [cloudQuickIds, setCloudQuickIds] = useState(null);
+  const [localFavoriteIds, setLocalFavoriteIds] = useState(() =>
+    readStorage(LOCAL_FAVS_KEY, [])
+  );
+  const [localCustomSites, setLocalCustomSites] = useState(() =>
+    readStorage(LOCAL_CUSTOM_SITES_KEY, [])
+  );
+  const [localCustomCategories, setLocalCustomCategories] = useState(() =>
+    readStorage(LOCAL_CUSTOM_CATS_KEY, [])
+  );
 
-  // 我的收藏（未登录默认为空，必须登录使用）
-  const [favoriteIds, setFavoriteIds] = useState([]);
-  const [customSites, setCustomSites] = useState([]);
-  const [customCategories, setCustomCategories] = useState([]);
+  const [cloudQuickIds, setCloudQuickIds] = useState(null);
+  const [cloudFavoriteIds, setCloudFavoriteIds] = useState([]);
+  const [cloudCustomSites, setCloudCustomSites] = useState([]);
+  const [cloudCustomCategories, setCloudCustomCategories] = useState([]);
 
   const [editingQuick, setEditingQuick] = useState(false);
   const [draggedQuickId, setDraggedQuickId] = useState(null);
@@ -182,24 +193,29 @@ export default function App() {
   const engineRef = useRef(null);
   const tagsRef = useRef(null);
 
-  // 当前生效的快速访问 ID 列表（登录态用云端，未登录态用本地）
+  // 当前生效的数据（登录态用云端，未登录态用本地，互不覆盖）
   const activeQuickIds = userProfile ? cloudQuickIds ?? localQuickIds : localQuickIds;
+  const activeFavoriteIds = userProfile ? cloudFavoriteIds : localFavoriteIds;
+  const activeCustomSites = userProfile ? cloudCustomSites : localCustomSites;
+  const activeCustomCategories = userProfile ? cloudCustomCategories : localCustomCategories;
 
-  const allSites = useMemo(() => [...serverSites, ...customSites], [serverSites, customSites]);
+  const allSites = useMemo(
+    () => [...serverSites, ...activeCustomSites],
+    [serverSites, activeCustomSites]
+  );
   const presetCategories = useMemo(() => ['全部', ...serverCategories], [serverCategories]);
 
-  // 我的收藏页面站点（未登录默认为空白）
-  const myFavoriteSites = useMemo(() => {
-    if (!userProfile) return [];
-    return favoriteIds.map((id) => allSites.find((s) => s.id === id)).filter(Boolean);
-  }, [userProfile, favoriteIds, allSites]);
+  // 我的收藏页面站点（支持未登录本地 + 登录后云端）
+  const myFavoriteSites = useMemo(
+    () => activeFavoriteIds.map((id) => allSites.find((s) => s.id === id)).filter(Boolean),
+    [activeFavoriteIds, allSites]
+  );
 
-  // 我的收藏页面左侧分类（按用户自建分类顺序 + 收藏站点所属分类）
+  // 我的收藏页面左侧分类（按当前自建分类顺序 + 收藏站点所属分类）
   const favoritesCategoryNames = useMemo(() => {
-    if (!userProfile) return [];
     const fromFavs = myFavoriteSites.map((s) => s.category).filter(Boolean);
-    return Array.from(new Set([...customCategories, ...fromFavs]));
-  }, [userProfile, customCategories, myFavoriteSites]);
+    return Array.from(new Set([...activeCustomCategories, ...fromFavs]));
+  }, [activeCustomCategories, myFavoriteSites]);
 
   const favoritesSideCategories = useMemo(
     () => ['全部', ...favoritesCategoryNames],
@@ -259,18 +275,23 @@ export default function App() {
     }
   }, [siteConfig.siteTitle]);
 
-  // 登录用户的自建分类下卡片数量为空时，自动删除该空自建分类
+  // 自建分类下卡片数量为空时，自动删除该空自建分类
   useEffect(() => {
-    if (!userProfile || !syncReadyRef.current || customCategories.length === 0) return;
+    if (userProfile && !syncReadyRef.current) return;
+    if (activeCustomCategories.length === 0) return;
     const usedCats = new Set(myFavoriteSites.map((s) => s.category));
-    const nonEmpty = customCategories.filter((c) => usedCats.has(c));
-    if (nonEmpty.length !== customCategories.length) {
-      setCustomCategories(nonEmpty);
+    const nonEmpty = activeCustomCategories.filter((c) => usedCats.has(c));
+    if (nonEmpty.length !== activeCustomCategories.length) {
+      if (userProfile) {
+        setCloudCustomCategories(nonEmpty);
+      } else {
+        setLocalCustomCategories(nonEmpty);
+      }
       if (browseCategory !== '全部' && !nonEmpty.includes(browseCategory)) {
         setBrowseCategory('全部');
       }
     }
-  }, [userProfile, customCategories, myFavoriteSites, browseCategory]);
+  }, [userProfile, activeCustomCategories, myFavoriteSites, browseCategory]);
 
   // 监听滚动显示回到顶部按钮
   useEffect(() => {
@@ -312,7 +333,7 @@ export default function App() {
       setUserProfile(user);
 
       if (!cloudData) {
-        // 云端首次无数据，将当前本地快速访问作为云端初始值上传（本地保持独立）
+        // 云端首次无数据，将当前本地快速访问与收藏作为云端初始值上传（本地保持独立）
         await fetch('/api/user/data', {
           method: 'PUT',
           headers: {
@@ -321,15 +342,15 @@ export default function App() {
           },
           body: JSON.stringify({
             quickIds: localQuickIds,
-            favorites: [],
-            customSites: [],
-            customCategories: [],
+            favorites: localFavoriteIds,
+            customSites: localCustomSites,
+            customCategories: localCustomCategories,
           }),
         });
         setCloudQuickIds(localQuickIds);
-        setFavoriteIds([]);
-        setCustomSites([]);
-        setCustomCategories([]);
+        setCloudFavoriteIds(localFavoriteIds);
+        setCloudCustomSites(localCustomSites);
+        setCloudCustomCategories(localCustomCategories);
         saveUserSyncChoice(user.id, 'cloud');
         syncReadyRef.current = true;
         showToast(`欢迎回来，${user.name}`);
@@ -338,22 +359,36 @@ export default function App() {
 
       const cloudQuick = Array.isArray(cloudData.quickIds) ? cloudData.quickIds : [];
       const cloudFavs = Array.isArray(cloudData.favorites) ? cloudData.favorites : [];
-      const cloudCustomSites = Array.isArray(cloudData.customSites) ? cloudData.customSites : [];
-      const cloudCustomCats = Array.isArray(cloudData.customCategories)
+      const cloudCSites = Array.isArray(cloudData.customSites) ? cloudData.customSites : [];
+      const cloudCCats = Array.isArray(cloudData.customCategories)
         ? cloudData.customCategories
         : [];
 
       const prevChoice = getUserSyncChoice(user.id);
-      const quickDiff = JSON.stringify(localQuickIds) !== JSON.stringify(cloudQuick);
+      const hasLocalAny =
+        localQuickIds.length > 0 ||
+        localFavoriteIds.length > 0 ||
+        localCustomSites.length > 0 ||
+        localCustomCategories.length > 0;
+      const hasCloudAny =
+        cloudQuick.length > 0 ||
+        cloudFavs.length > 0 ||
+        cloudCSites.length > 0 ||
+        cloudCCats.length > 0;
+      const isDiff =
+        JSON.stringify(localQuickIds) !== JSON.stringify(cloudQuick) ||
+        JSON.stringify(localFavoriteIds) !== JSON.stringify(cloudFavs) ||
+        JSON.stringify(localCustomSites) !== JSON.stringify(cloudCSites) ||
+        JSON.stringify(localCustomCategories) !== JSON.stringify(cloudCCats);
 
-      if (!prevChoice && localQuickIds.length > 0 && cloudQuick.length > 0 && quickDiff) {
+      if (!prevChoice && hasLocalAny && hasCloudAny && isDiff) {
         setPendingCloudData(cloudData);
         setModal('syncMerge');
       } else {
         setCloudQuickIds(cloudQuick);
-        setFavoriteIds(cloudFavs);
-        setCustomSites(cloudCustomSites);
-        setCustomCategories(cloudCustomCats);
+        setCloudFavoriteIds(cloudFavs);
+        setCloudCustomSites(cloudCSites);
+        setCloudCustomCategories(cloudCCats);
         if (!prevChoice) saveUserSyncChoice(user.id, 'cloud');
         syncReadyRef.current = true;
       }
@@ -369,15 +404,21 @@ export default function App() {
       syncReadyRef.current = false;
       setUserProfile(null);
       setCloudQuickIds(null);
+      setCloudFavoriteIds([]);
+      setCloudCustomSites([]);
+      setCloudCustomCategories([]);
     }
   }, [userToken]);
 
-  // 本地快速访问持久化（独立保存，绝不被云端覆盖）
+  // 本地浏览器数据持久化（独立保存，绝不被云端覆盖）
   useEffect(() => {
     localStorage.setItem(LOCAL_QUICK_KEY, JSON.stringify(localQuickIds));
-  }, [localQuickIds]);
+    localStorage.setItem(LOCAL_FAVS_KEY, JSON.stringify(localFavoriteIds));
+    localStorage.setItem(LOCAL_CUSTOM_SITES_KEY, JSON.stringify(localCustomSites));
+    localStorage.setItem(LOCAL_CUSTOM_CATS_KEY, JSON.stringify(localCustomCategories));
+  }, [localQuickIds, localFavoriteIds, localCustomSites, localCustomCategories]);
 
-  // 已登录状态下变更云端数据时自动同步到云端（不动 localQuickIds）
+  // 已登录状态下变更云端数据时自动同步到云端（不动本地数据）
   useEffect(() => {
     if (!userToken || !syncReadyRef.current || cloudQuickIds === null) return;
     const timer = setTimeout(() => {
@@ -389,14 +430,14 @@ export default function App() {
         },
         body: JSON.stringify({
           quickIds: cloudQuickIds,
-          favorites: favoriteIds,
-          customSites,
-          customCategories,
+          favorites: cloudFavoriteIds,
+          customSites: cloudCustomSites,
+          customCategories: cloudCustomCategories,
         }),
       }).catch(() => {});
     }, 300);
     return () => clearTimeout(timer);
-  }, [cloudQuickIds, favoriteIds, customSites, customCategories, userToken]);
+  }, [cloudQuickIds, cloudFavoriteIds, cloudCustomSites, cloudCustomCategories, userToken]);
 
   // 同步主题到 documentElement
   useEffect(() => {
@@ -604,28 +645,47 @@ export default function App() {
     }
   };
 
-  // 星标收藏/取消收藏（必须登录）
-  const toggleFavorite = (site) => {
-    if (!userProfile) {
-      showToast('请先登录后再收藏网站');
-      setModal('userLogin');
-      return;
+  const updateActiveFavoriteIds = (updater) => {
+    if (userProfile) {
+      setCloudFavoriteIds((prev) => (typeof updater === 'function' ? updater(prev) : updater));
+    } else {
+      setLocalFavoriteIds((prev) => (typeof updater === 'function' ? updater(prev) : updater));
     }
+  };
+
+  const updateActiveCustomSites = (updater) => {
+    if (userProfile) {
+      setCloudCustomSites((prev) => (typeof updater === 'function' ? updater(prev) : updater));
+    } else {
+      setLocalCustomSites((prev) => (typeof updater === 'function' ? updater(prev) : updater));
+    }
+  };
+
+  const updateActiveCustomCategories = (updater) => {
+    if (userProfile) {
+      setCloudCustomCategories((prev) => (typeof updater === 'function' ? updater(prev) : updater));
+    } else {
+      setLocalCustomCategories((prev) => (typeof updater === 'function' ? updater(prev) : updater));
+    }
+  };
+
+  // 星标收藏/取消收藏（未登录存本地，已登录存云端；已收藏时弹出确认框）
+  const toggleFavorite = (site) => {
     const id = typeof site === 'string' ? site : site?.id;
     if (!id) return;
-    if (favoriteIds.includes(id)) {
+    if (activeFavoriteIds.includes(id)) {
       const targetObj =
         typeof site === 'object' ? site : allSites.find((s) => s.id === id) || { id, name: '该网站' };
       setUnstarTarget(targetObj);
       setModal('unstarConfirm');
       return;
     }
-    setFavoriteIds((prev) => [id, ...prev]);
+    updateActiveFavoriteIds((prev) => [id, ...prev]);
     showToast('已添加到我的收藏');
   };
 
   const confirmUnstar = (id) => {
-    setFavoriteIds((prev) => prev.filter((item) => item !== id));
+    updateActiveFavoriteIds((prev) => prev.filter((item) => item !== id));
     setUnstarTarget(null);
     showToast('已取消收藏并从我的收藏移除');
   };
@@ -642,9 +702,9 @@ export default function App() {
       tags: payload.tags || [],
       icon: { type: 'favicon' },
     };
-    setCustomSites((prev) => [newSite, ...prev]);
-    setFavoriteIds((prev) => [id, ...prev]);
-    setCustomCategories((prev) =>
+    updateActiveCustomSites((prev) => [newSite, ...prev]);
+    updateActiveFavoriteIds((prev) => [id, ...prev]);
+    updateActiveCustomCategories((prev) =>
       prev.includes(payload.category) ? prev : [...prev, payload.category]
     );
     showToast(`已添加「${payload.name}」到我的收藏`);
@@ -653,7 +713,7 @@ export default function App() {
   // 我的收藏页面卡片拖动排序
   const handleDropFavoriteReorder = (targetId) => {
     if (!draggedFavId || draggedFavId === targetId) return;
-    setFavoriteIds((prev) => {
+    updateActiveFavoriteIds((prev) => {
       const fromIdx = prev.indexOf(draggedFavId);
       const toIdx = prev.indexOf(targetId);
       if (fromIdx === -1 || toIdx === -1) return prev;
@@ -668,14 +728,14 @@ export default function App() {
 
   // 用户自建分类排序、重命名与删除
   const handleReorderUserCategories = (nextCats) => {
-    setCustomCategories(nextCats);
+    updateActiveCustomCategories(nextCats);
   };
 
   const handleRenameUserCategory = (oldName, newName) => {
-    setCustomCategories((prev) =>
+    updateActiveCustomCategories((prev) =>
       Array.from(new Set(prev.map((c) => (c === oldName ? newName : c))))
     );
-    setCustomSites((prev) =>
+    updateActiveCustomSites((prev) =>
       prev.map((s) => (s.category === oldName ? { ...s, category: newName } : s))
     );
     if (browseCategory === oldName) setBrowseCategory(newName);
@@ -683,8 +743,8 @@ export default function App() {
   };
 
   const handleDeleteUserCategory = (catName) => {
-    setCustomCategories((prev) => prev.filter((c) => c !== catName));
-    setCustomSites((prev) =>
+    updateActiveCustomCategories((prev) => prev.filter((c) => c !== catName));
+    updateActiveCustomSites((prev) =>
       prev.map((s) => (s.category === catName ? { ...s, category: '默认收藏' } : s))
     );
     if (browseCategory === catName) setBrowseCategory('全部');
@@ -736,23 +796,31 @@ export default function App() {
     setDraggedQuickId(null);
   };
 
-  // 合并本地与云端快速访问（仅写回云端，不动本地 localQuickIds）
+  // 合并本地与云端数据（仅写回云端，不动本地 local* 数据）
   const handleMergeCloud = async () => {
     if (!pendingCloudData) return;
     const cloudQuick = Array.isArray(pendingCloudData.quickIds) ? pendingCloudData.quickIds : [];
     const cloudFavs = Array.isArray(pendingCloudData.favorites) ? pendingCloudData.favorites : [];
-    const cloudCustomSites = Array.isArray(pendingCloudData.customSites)
+    const cloudCSites = Array.isArray(pendingCloudData.customSites)
       ? pendingCloudData.customSites
       : [];
-    const cloudCustomCats = Array.isArray(pendingCloudData.customCategories)
+    const cloudCCats = Array.isArray(pendingCloudData.customCategories)
       ? pendingCloudData.customCategories
       : [];
 
     const mergedQuick = Array.from(new Set([...localQuickIds, ...cloudQuick]));
+    const mergedFavs = Array.from(new Set([...localFavoriteIds, ...cloudFavs]));
+    const siteMap = new Map();
+    [...localCustomSites, ...cloudCSites].forEach((s) => {
+      if (s?.id && !siteMap.has(s.id)) siteMap.set(s.id, s);
+    });
+    const mergedSites = Array.from(siteMap.values());
+    const mergedCats = Array.from(new Set([...localCustomCategories, ...cloudCCats]));
+
     setCloudQuickIds(mergedQuick);
-    setFavoriteIds(cloudFavs);
-    setCustomSites(cloudCustomSites);
-    setCustomCategories(cloudCustomCats);
+    setCloudFavoriteIds(mergedFavs);
+    setCloudCustomSites(mergedSites);
+    setCloudCustomCategories(mergedCats);
     if (userProfile?.id) saveUserSyncChoice(userProfile.id, 'merged');
     setPendingCloudData(null);
     setModal(null);
@@ -766,9 +834,9 @@ export default function App() {
       },
       body: JSON.stringify({
         quickIds: mergedQuick,
-        favorites: cloudFavs,
-        customSites: cloudCustomSites,
-        customCategories: cloudCustomCats,
+        favorites: mergedFavs,
+        customSites: mergedSites,
+        customCategories: mergedCats,
       }),
     }).catch(() => {});
     showToast('已合并到云端账号（本地数据独立保留）');
@@ -778,13 +846,13 @@ export default function App() {
     if (!pendingCloudData) return;
     const cloudQuick = Array.isArray(pendingCloudData.quickIds) ? pendingCloudData.quickIds : [];
     setCloudQuickIds(cloudQuick);
-    setFavoriteIds(
+    setCloudFavoriteIds(
       Array.isArray(pendingCloudData.favorites) ? pendingCloudData.favorites : []
     );
-    setCustomSites(
+    setCloudCustomSites(
       Array.isArray(pendingCloudData.customSites) ? pendingCloudData.customSites : []
     );
-    setCustomCategories(
+    setCloudCustomCategories(
       Array.isArray(pendingCloudData.customCategories) ? pendingCloudData.customCategories : []
     );
     if (userProfile?.id) saveUserSyncChoice(userProfile.id, 'cloud');
@@ -799,10 +867,10 @@ export default function App() {
     setUserToken('');
     setUserProfile(null);
     setCloudQuickIds(null);
+    setCloudFavoriteIds([]);
+    setCloudCustomSites([]);
+    setCloudCustomCategories([]);
     syncReadyRef.current = false;
-    setFavoriteIds([]);
-    setCustomSites([]);
-    setCustomCategories([]);
     setBrowseCategory('全部');
     showToast('已退出登录（已切回本地浏览器数据）');
   };
@@ -811,9 +879,9 @@ export default function App() {
     const data = {
       exportedAt: new Date().toISOString(),
       quickIds: activeQuickIds,
-      favorites: favoriteIds,
-      customSites,
-      customCategories,
+      favorites: activeFavoriteIds,
+      customSites: activeCustomSites,
+      customCategories: activeCustomCategories,
     };
     const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
@@ -831,11 +899,10 @@ export default function App() {
       try {
         const parsed = JSON.parse(String(reader.result || '{}'));
         if (Array.isArray(parsed.quickIds)) updateActiveQuickIds(parsed.quickIds);
-        if (userProfile) {
-          if (Array.isArray(parsed.favorites)) setFavoriteIds(parsed.favorites);
-          if (Array.isArray(parsed.customSites)) setCustomSites(parsed.customSites);
-          if (Array.isArray(parsed.customCategories)) setCustomCategories(parsed.customCategories);
-        }
+        if (Array.isArray(parsed.favorites)) updateActiveFavoriteIds(parsed.favorites);
+        if (Array.isArray(parsed.customSites)) updateActiveCustomSites(parsed.customSites);
+        if (Array.isArray(parsed.customCategories))
+          updateActiveCustomCategories(parsed.customCategories);
         showToast('数据已成功导入');
       } catch {
         showToast('JSON 文件格式无效');
@@ -1237,7 +1304,7 @@ export default function App() {
 
               <div className="cards">
                 {homeFeaturedSites.map((site) => {
-                  const starred = Boolean(userProfile) && favoriteIds.includes(site.id);
+                  const starred = activeFavoriteIds.includes(site.id);
                   return (
                     <article key={site.id} className="card">
                       <a
@@ -1308,7 +1375,7 @@ export default function App() {
                   </button>
                 ) : (
                   <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                    {userProfile && customCategories.length > 0 && (
+                    {activeCustomCategories.length > 0 && (
                       <button
                         type="button"
                         className="row-action"
@@ -1321,14 +1388,7 @@ export default function App() {
                     <button
                       type="button"
                       className="row-action"
-                      onClick={() => {
-                        if (!userProfile) {
-                          showToast('请先登录后再添加收藏');
-                          setModal('userLogin');
-                          return;
-                        }
-                        setModal('addFavorite');
-                      }}
+                      onClick={() => setModal('addFavorite')}
                     >
                       <span>添加收藏</span>
                       <Plus size={14} />
@@ -1388,7 +1448,7 @@ export default function App() {
                   {filteredBrowseSites.length > 0 ? (
                     <div className="cards">
                       {filteredBrowseSites.map((site) => {
-                        const starred = Boolean(userProfile) && favoriteIds.includes(site.id);
+                        const starred = activeFavoriteIds.includes(site.id);
                         const canDragFav = view === 'favorites' && !browseQuery.trim() && !browseTag;
                         return (
                           <article
@@ -1443,9 +1503,7 @@ export default function App() {
                       <Star size={28} style={{ opacity: 0.45 }} />
                       <p>
                         {view === 'favorites'
-                          ? userProfile
-                            ? '「我的收藏」目前为空。你可以点击右上角「添加收藏」自建网站与分类标签，或在「探索」中点亮星标收藏。'
-                            : '「我的收藏」需要登录后使用，登录后可添加网站、自建分类标签并跨设备同步。'
+                          ? '「我的收藏」目前为空。你可以点击右上角「添加收藏」自建网站与分类标签，或在「探索」中点亮星标收藏。'
                           : '没有找到匹配的网站，换个关键词或分类试试。'}
                       </p>
                       {view === 'favorites' && (
@@ -1454,15 +1512,9 @@ export default function App() {
                             type="button"
                             className="primary-btn"
                             style={{ width: 140 }}
-                            onClick={() => {
-                              if (!userProfile) {
-                                setModal('userLogin');
-                                return;
-                              }
-                              setModal('addFavorite');
-                            }}
+                            onClick={() => setModal('addFavorite')}
                           >
-                            {userProfile ? '添加收藏' : '登录并添加'}
+                            添加收藏
                           </button>
                           <button
                             type="button"
@@ -1488,7 +1540,7 @@ export default function App() {
         <footer className="footer">
           <span>© 2026 {siteConfig.siteName}</span>
           <button type="button" onClick={() => setModal('dmca')}>
-            版权与 DMCA
+            版权声明
           </button>
           <button type="button" onClick={() => setModal('privacy')}>
             隐私政策
@@ -1540,7 +1592,7 @@ export default function App() {
 
       {modal === 'manageUserCategories' && (
         <ManageUserCategoriesModal
-          categories={customCategories}
+          categories={activeCustomCategories}
           onReorder={handleReorderUserCategories}
           onRename={handleRenameUserCategory}
           onDelete={handleDeleteUserCategory}
@@ -1566,6 +1618,7 @@ export default function App() {
 
       {modal === 'userLogin' && (
         <UserLoginModal
+          siteName={siteConfig.siteName}
           showToast={showToast}
           onDemoLogin={(tk) => {
             localStorage.setItem(USER_TOKEN_KEY, tk);
@@ -1581,7 +1634,7 @@ export default function App() {
           cloudQuickCount={
             Array.isArray(pendingCloudData.quickIds) ? pendingCloudData.quickIds.length : 0
           }
-          localCount={favoriteIds.length}
+          localCount={localFavoriteIds.length}
           cloudCount={(pendingCloudData.favorites || []).length}
           onMerge={handleMergeCloud}
           onUseCloud={handleUseCloudOnly}
