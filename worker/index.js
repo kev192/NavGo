@@ -1,4 +1,5 @@
 import { CATEGORIES, DEFAULT_QUICK_IDS, SITES } from '../src/data/sites.js';
+import { s3DeleteObject, s3GetObject, s3PutObject } from './s3.js';
 
 const DEFAULT_CATEGORIES = CATEGORIES.filter((c) => c !== '全部').map((name, idx) => ({
   id: `cat-${idx + 1}`,
@@ -22,6 +23,8 @@ const memoryStore = {
   adminAuth: null,
   usersIndex: [],
   users: {},
+  backupTasks: [],
+  backupRecords: [],
 };
 
 function json(data, status = 200) {
@@ -236,7 +239,122 @@ async function verifyUserToken(request, env) {
   }
 }
 
+async function buildBackupSnapshot(env) {
+  const [sites, categories, defaultQuickIds, siteConfig, recommendations, usersIndex] =
+    await Promise.all([
+      getSites(env),
+      getCategories(env),
+      getDefaultQuickIds(env),
+      getSiteConfig(env),
+      readStore(env, 'recommendations', []),
+      readStore(env, 'usersIndex', []),
+    ]);
+
+  const usersData = {};
+  for (const u of usersIndex) {
+    const ud = await readStore(env, `userData:${u.id}`, null);
+    if (ud) usersData[u.id] = ud;
+  }
+
+  return {
+    version: 1,
+    exportedAt: new Date().toISOString(),
+    sites,
+    categories,
+    defaultQuickIds,
+    siteConfig,
+    recommendations,
+    usersIndex,
+    usersData,
+  };
+}
+
+async function runBackupTask(env, task) {
+  const snapshot = await buildBackupSnapshot(env);
+  const bodyText = JSON.stringify(snapshot, null, 2);
+  const ts = new Date().toISOString().replace(/[:.]/g, '-');
+  const rawPrefix = String(task.prefix || 'navgo-backups/').replace(/^\/+/, '');
+  const prefix = rawPrefix && !rawPrefix.endsWith('/') ? `${rawPrefix}/` : rawPrefix;
+  const objectKey = `${prefix}navgo-backup-${ts}.json`;
+
+  const recordId = `rec-${Date.now()}`;
+  let status = 'success';
+  let error = '';
+
+  try {
+    await s3PutObject(task, objectKey, bodyText);
+  } catch (err) {
+    status = 'failed';
+    error = err?.message || '上传失败';
+  }
+
+  const record = {
+    id: recordId,
+    taskId: task.id,
+    taskName: task.name,
+    objectKey,
+    size: bodyText.length,
+    status,
+    error,
+    createdAt: new Date().toISOString(),
+    summary: {
+      sites: snapshot.sites.length,
+      categories: snapshot.categories.length,
+      users: snapshot.usersIndex.length,
+    },
+  };
+
+  const records = await readStore(env, 'backupRecords', []);
+  let nextRecords = [record, ...records];
+
+  // 按 retainCount 清理该任务超出保留数的旧成功记录
+  const retain = Math.max(1, Number(task.retainCount) || 10);
+  const taskSuccess = nextRecords.filter((r) => r.taskId === task.id && r.status === 'success');
+  if (taskSuccess.length > retain) {
+    const toRemove = taskSuccess.slice(retain);
+    for (const oldRec of toRemove) {
+      try {
+        await s3DeleteObject(task, oldRec.objectKey);
+      } catch {}
+    }
+    const removeIds = new Set(toRemove.map((r) => r.id));
+    nextRecords = nextRecords.filter((r) => !removeIds.has(r.id));
+  }
+
+  await writeStore(env, 'backupRecords', nextRecords);
+
+  const tasks = await readStore(env, 'backupTasks', []);
+  await writeStore(
+    env,
+    'backupTasks',
+    tasks.map((t) =>
+      t.id === task.id
+        ? { ...t, lastRunAt: record.createdAt, lastStatus: status }
+        : t
+    )
+  );
+
+  return record;
+}
+
 export default {
+  async scheduled(event, env, ctx) {
+    const tasks = await readStore(env, 'backupTasks', []);
+    const now = Date.now();
+    const intervalMap = {
+      every12h: 12 * 3600 * 1000,
+      daily: 24 * 3600 * 1000,
+      weekly: 7 * 24 * 3600 * 1000,
+    };
+    for (const task of tasks) {
+      if (!task.enabled || !intervalMap[task.schedule]) continue;
+      const last = task.lastRunAt ? new Date(task.lastRunAt).getTime() : 0;
+      if (now - last >= intervalMap[task.schedule] - 5 * 60 * 1000) {
+        ctx.waitUntil(runBackupTask(env, task));
+      }
+    }
+  },
+
   async fetch(request, env) {
     const url = new URL(request.url);
     const { pathname } = url;
@@ -803,6 +921,193 @@ export default {
           'recommendations',
           recs.filter((r) => r.id !== recId)
         );
+        return json({ ok: true });
+      }
+
+      // ========== 云端备份任务与记录 ==========
+      if (pathname === '/api/admin/backup/tasks' && method === 'GET') {
+        const tasks = await readStore(env, 'backupTasks', []);
+        const safeTasks = tasks.map((t) => ({
+          ...t,
+          secretAccessKey: t.secretAccessKey ? '******' : '',
+        }));
+        return json({ tasks: safeTasks });
+      }
+
+      if (pathname === '/api/admin/backup/tasks' && method === 'POST') {
+        const body = await request.json().catch(() => null);
+        if (!body?.name || !body?.endpoint || !body?.bucket || !body?.accessKeyId || !body?.secretAccessKey) {
+          return json({ error: '请填写完整的存储与密钥信息' }, 400);
+        }
+        const tasks = await readStore(env, 'backupTasks', []);
+        const newTask = {
+          id: `bkt-${Date.now()}`,
+          name: String(body.name).trim(),
+          provider: String(body.provider || 'r2'),
+          endpoint: String(body.endpoint).trim(),
+          region: String(body.region || 'auto').trim() || 'auto',
+          bucket: String(body.bucket).trim(),
+          accessKeyId: String(body.accessKeyId).trim(),
+          secretAccessKey: String(body.secretAccessKey).trim(),
+          prefix: String(body.prefix || 'navgo-backups/').trim(),
+          schedule: String(body.schedule || 'daily'),
+          enabled: Boolean(body.enabled),
+          retainCount: Math.max(1, Number(body.retainCount) || 10),
+          lastRunAt: null,
+          lastStatus: null,
+          createdAt: new Date().toISOString(),
+        };
+        await writeStore(env, 'backupTasks', [newTask, ...tasks]);
+        return json({ ok: true, task: { ...newTask, secretAccessKey: '******' } }, 201);
+      }
+
+      const bktRunMatch = pathname.match(/^\/api\/admin\/backup\/tasks\/([^/]+)\/run$/);
+      if (bktRunMatch && method === 'POST') {
+        const taskId = decodeURIComponent(bktRunMatch[1]);
+        const tasks = await readStore(env, 'backupTasks', []);
+        const task = tasks.find((t) => t.id === taskId);
+        if (!task) return json({ error: '备份任务不存在' }, 404);
+        const record = await runBackupTask(env, task);
+        if (record.status === 'failed') {
+          return json({ error: record.error || '备份失败', record }, 500);
+        }
+        return json({ ok: true, record });
+      }
+
+      const bktMatch = pathname.match(/^\/api\/admin\/backup\/tasks\/([^/]+)$/);
+      if (bktMatch) {
+        const taskId = decodeURIComponent(bktMatch[1]);
+        const tasks = await readStore(env, 'backupTasks', []);
+        const existing = tasks.find((t) => t.id === taskId);
+        if (!existing) return json({ error: '备份任务不存在' }, 404);
+
+        if (method === 'PUT') {
+          const body = await request.json().catch(() => null);
+          const updated = {
+            ...existing,
+            name: body?.name?.trim() || existing.name,
+            provider: body?.provider || existing.provider,
+            endpoint: body?.endpoint?.trim() || existing.endpoint,
+            region: body?.region?.trim() || existing.region,
+            bucket: body?.bucket?.trim() || existing.bucket,
+            accessKeyId: body?.accessKeyId?.trim() || existing.accessKeyId,
+            secretAccessKey:
+              body?.secretAccessKey && body.secretAccessKey !== '******'
+                ? body.secretAccessKey.trim()
+                : existing.secretAccessKey,
+            prefix: body?.prefix !== undefined ? String(body.prefix).trim() : existing.prefix,
+            schedule: body?.schedule || existing.schedule,
+            enabled: body?.enabled !== undefined ? Boolean(body.enabled) : existing.enabled,
+            retainCount:
+              body?.retainCount !== undefined
+                ? Math.max(1, Number(body.retainCount) || 10)
+                : existing.retainCount,
+          };
+          await writeStore(
+            env,
+            'backupTasks',
+            tasks.map((t) => (t.id === taskId ? updated : t))
+          );
+          return json({ ok: true });
+        }
+
+        if (method === 'DELETE') {
+          await writeStore(
+            env,
+            'backupTasks',
+            tasks.filter((t) => t.id !== taskId)
+          );
+          return json({ ok: true });
+        }
+      }
+
+      if (pathname === '/api/admin/backup/records' && method === 'GET') {
+        const taskId = url.searchParams.get('taskId');
+        const records = await readStore(env, 'backupRecords', []);
+        return json({
+          records: taskId ? records.filter((r) => r.taskId === taskId) : records,
+        });
+      }
+
+      const recRestoreMatch = pathname.match(/^\/api\/admin\/backup\/records\/([^/]+)\/restore$/);
+      if (recRestoreMatch && method === 'POST') {
+        const recId = decodeURIComponent(recRestoreMatch[1]);
+        const [records, tasks] = await Promise.all([
+          readStore(env, 'backupRecords', []),
+          readStore(env, 'backupTasks', []),
+        ]);
+        const rec = records.find((r) => r.id === recId);
+        if (!rec) return json({ error: '备份记录不存在' }, 404);
+        const task = tasks.find((t) => t.id === rec.taskId);
+        if (!task) return json({ error: '关联的备份任务配置不存在' }, 404);
+
+        const rawJson = await s3GetObject(task, rec.objectKey);
+        const snap = JSON.parse(rawJson);
+
+        const writes = [];
+        if (Array.isArray(snap.sites)) writes.push(writeStore(env, 'sites', snap.sites));
+        if (Array.isArray(snap.categories))
+          writes.push(writeStore(env, 'categories', snap.categories));
+        if (Array.isArray(snap.defaultQuickIds))
+          writes.push(writeStore(env, 'defaultQuickIds', snap.defaultQuickIds));
+        if (snap.siteConfig) writes.push(writeStore(env, 'siteConfig', snap.siteConfig));
+        if (Array.isArray(snap.recommendations))
+          writes.push(writeStore(env, 'recommendations', snap.recommendations));
+        if (Array.isArray(snap.usersIndex))
+          writes.push(writeStore(env, 'usersIndex', snap.usersIndex));
+        if (snap.usersData && typeof snap.usersData === 'object') {
+          for (const [uid, ud] of Object.entries(snap.usersData)) {
+            writes.push(writeStore(env, `userData:${uid}`, ud));
+          }
+        }
+        await Promise.all(writes);
+        return json({ ok: true });
+      }
+
+      const recDownloadMatch = pathname.match(/^\/api\/admin\/backup\/records\/([^/]+)\/download$/);
+      if (recDownloadMatch && method === 'GET') {
+        const recId = decodeURIComponent(recDownloadMatch[1]);
+        const [records, tasks] = await Promise.all([
+          readStore(env, 'backupRecords', []),
+          readStore(env, 'backupTasks', []),
+        ]);
+        const rec = records.find((r) => r.id === recId);
+        if (!rec) return json({ error: '备份记录不存在' }, 404);
+        const task = tasks.find((t) => t.id === rec.taskId);
+        if (!task) return json({ error: '关联的备份任务配置不存在' }, 404);
+
+        const rawJson = await s3GetObject(task, rec.objectKey);
+        const fileName = rec.objectKey.split('/').pop() || 'navgo-backup.json';
+        return new Response(rawJson, {
+          status: 200,
+          headers: {
+            'Content-Type': 'application/json; charset=utf-8',
+            'Content-Disposition': `attachment; filename="${fileName}"`,
+          },
+        });
+      }
+
+      const bktRecMatch = pathname.match(/^\/api\/admin\/backup\/records\/([^/]+)$/);
+      if (bktRecMatch && method === 'DELETE') {
+        const recId = decodeURIComponent(bktRecMatch[1]);
+        const [records, tasks] = await Promise.all([
+          readStore(env, 'backupRecords', []),
+          readStore(env, 'backupTasks', []),
+        ]);
+        const rec = records.find((r) => r.id === recId);
+        if (rec) {
+          const task = tasks.find((t) => t.id === rec.taskId);
+          if (task) {
+            try {
+              await s3DeleteObject(task, rec.objectKey);
+            } catch {}
+          }
+          await writeStore(
+            env,
+            'backupRecords',
+            records.filter((r) => r.id !== recId)
+          );
+        }
         return json({ ok: true });
       }
     }

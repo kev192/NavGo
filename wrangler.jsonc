@@ -13,6 +13,10 @@
     "ADMIN_USERNAME": "admin",
     "ADMIN_PASSWORD": "admin123"
   },
+  // 若账号 Cloudflare Workers 免费版 5 个 Cron 配额未满，可取消下方注释启用原生每小时定时自动备份检查：
+  // "triggers": {
+  //   "crons": ["0 * * * *"]
+  // },
   "kv_namespaces": [
     { "binding": "NAVI_KV", "id": "088e4f7fe6f34501a2bd5a42a43132d9" }
   ]

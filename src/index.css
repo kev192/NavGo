@@ -1865,3 +1865,47 @@ nav.pill-nav button:active,
 .browse aside button:active {
   transform: scale(0.96);
 }
+
+/* 手机端管理后台列表与工具栏适配 */
+@media (max-width: 800px) {
+  .admin-top {
+    margin-bottom: 16px;
+  }
+
+  .admin-toolbar {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .admin-toolbar .inner-search,
+  .admin-toolbar .admin-select,
+  .admin-toolbar .primary-btn {
+    max-width: 100% !important;
+    width: 100% !important;
+  }
+
+  .admin-row {
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 12px;
+  }
+
+  .admin-row-num {
+    display: none;
+  }
+
+  .admin-row-info {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .admin-row-actions {
+    width: 100%;
+    justify-content: flex-end;
+    padding-top: 8px;
+    margin-top: 2px;
+    border-top: 1px dashed var(--edge);
+    gap: 6px;
+  }
+}

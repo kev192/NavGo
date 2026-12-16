@@ -5,6 +5,8 @@ import {
   ArrowUp,
   ArrowUpToLine,
   Check,
+  Cloud,
+  Download,
   ExternalLink,
   FolderOpen,
   Globe,
@@ -12,7 +14,9 @@ import {
   Lock,
   LogOut,
   Pencil,
+  Play,
   Plus,
+  RotateCcw,
   Search,
   Settings,
   Shield,
@@ -198,6 +202,157 @@ function AdminPickQuickModal({ sites, existingIds, onPick, onClose }) {
   );
 }
 
+function BackupTaskModal({ initial, onSave, onClose }) {
+  const [name, setName] = useState(initial?.name || 'Cloudflare R2 备份');
+  const [provider, setProvider] = useState(initial?.provider || 'r2');
+  const [endpoint, setEndpoint] = useState(
+    initial?.endpoint || 'https://<ACCOUNT_ID>.r2.cloudflarestorage.com'
+  );
+  const [region, setRegion] = useState(initial?.region || 'auto');
+  const [bucket, setBucket] = useState(initial?.bucket || '');
+  const [accessKeyId, setAccessKeyId] = useState(initial?.accessKeyId || '');
+  const [secretAccessKey, setSecretAccessKey] = useState(
+    initial?.secretAccessKey ? '******' : ''
+  );
+  const [prefix, setPrefix] = useState(initial?.prefix || 'navgo-backups/');
+  const [schedule, setSchedule] = useState(initial?.schedule || 'daily');
+  const [retainCount, setRetainCount] = useState(initial?.retainCount || 10);
+  const [enabled, setEnabled] = useState(initial ? Boolean(initial.enabled) : true);
+
+  const handleProviderChange = (val) => {
+    setProvider(val);
+    if (!initial) {
+      if (val === 'r2') {
+        setEndpoint('https://<ACCOUNT_ID>.r2.cloudflarestorage.com');
+        setRegion('auto');
+      } else if (val === 's3') {
+        setEndpoint('https://s3.us-east-1.amazonaws.com');
+        setRegion('us-east-1');
+      } else {
+        setEndpoint('https://s3.example.com');
+        setRegion('us-east-1');
+      }
+    }
+  };
+
+  const handleSubmit = (e) => {
+    e.preventDefault();
+    onSave({
+      id: initial?.id,
+      name: name.trim(),
+      provider,
+      endpoint: endpoint.trim(),
+      region: region.trim(),
+      bucket: bucket.trim(),
+      accessKeyId: accessKeyId.trim(),
+      secretAccessKey: secretAccessKey.trim(),
+      prefix: prefix.trim(),
+      schedule,
+      retainCount: Number(retainCount) || 10,
+      enabled,
+    });
+  };
+
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <div className="modal-box" style={{ maxWidth: 500 }} onClick={(e) => e.stopPropagation()}>
+        <div className="modal-head">
+          <h3>{initial ? '编辑云端备份任务' : '新增云端备份任务'}</h3>
+          <button type="button" className="modal-close" onClick={onClose}>
+            <X size={18} />
+          </button>
+        </div>
+        <form onSubmit={handleSubmit}>
+          <div className="field">
+            <label>任务名称</label>
+            <input type="text" value={name} onChange={(e) => setName(e.target.value)} required />
+          </div>
+          <div className="field">
+            <label>存储类型</label>
+            <select value={provider} onChange={(e) => handleProviderChange(e.target.value)}>
+              <option value="r2">Cloudflare R2</option>
+              <option value="s3">AWS S3</option>
+              <option value="custom">其他 S3 兼容存储 (MinIO / B2 等)</option>
+            </select>
+          </div>
+          <div className="field">
+            <label>Endpoint 地址</label>
+            <input
+              type="text"
+              placeholder="https://<account_id>.r2.cloudflarestorage.com"
+              value={endpoint}
+              onChange={(e) => setEndpoint(e.target.value)}
+              required
+            />
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+            <div className="field">
+              <label>Region（R2 填 auto）</label>
+              <input type="text" value={region} onChange={(e) => setRegion(e.target.value)} required />
+            </div>
+            <div className="field">
+              <label>Bucket 名称</label>
+              <input type="text" value={bucket} onChange={(e) => setBucket(e.target.value)} required />
+            </div>
+          </div>
+          <div className="field">
+            <label>Access Key ID</label>
+            <input
+              type="text"
+              value={accessKeyId}
+              onChange={(e) => setAccessKeyId(e.target.value)}
+              required
+            />
+          </div>
+          <div className="field">
+            <label>Secret Access Key</label>
+            <input
+              type="password"
+              value={secretAccessKey}
+              onChange={(e) => setSecretAccessKey(e.target.value)}
+              required
+            />
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+            <div className="field">
+              <label>备份路径前缀</label>
+              <input type="text" value={prefix} onChange={(e) => setPrefix(e.target.value)} />
+            </div>
+            <div className="field">
+              <label>保留最新份数</label>
+              <input
+                type="text"
+                value={retainCount}
+                onChange={(e) => setRetainCount(e.target.value)}
+              />
+            </div>
+          </div>
+          <div className="field">
+            <label>自动定时频率</label>
+            <select value={schedule} onChange={(e) => setSchedule(e.target.value)}>
+              <option value="manual">仅手动执行</option>
+              <option value="every12h">每 12 小时</option>
+              <option value="daily">每天自动备份</option>
+              <option value="weekly">每周自动备份</option>
+            </select>
+          </div>
+          <label className="check-row" style={{ marginBottom: 16 }}>
+            <input
+              type="checkbox"
+              checked={enabled}
+              onChange={(e) => setEnabled(e.target.checked)}
+            />
+            <span>启用自动定时备份任务</span>
+          </label>
+          <button type="submit" className="primary-btn">
+            保存任务配置
+          </button>
+        </form>
+      </div>
+    </div>
+  );
+}
+
 function UserDetailModal({ detail, onClose }) {
   if (!detail) return null;
   const { user, customCategories, customSites, favoriteSites } = detail;
@@ -326,6 +481,12 @@ export default function AdminPage({
   const [siteName, setSiteName] = useState('NavGo');
   const [siteTitle, setSiteTitle] = useState('NavGo · 你的浏览器起始页');
 
+  // 云端备份状态
+  const [backupTasks, setBackupTasks] = useState([]);
+  const [backupRecords, setBackupRecords] = useState([]);
+  const [editingBackupTask, setEditingBackupTask] = useState(null);
+  const [runningBackupId, setRunningBackupId] = useState('');
+
   const [catFilter, setCatFilter] = useState('全部');
   const [search, setSearch] = useState('');
   const [editingSite, setEditingSite] = useState(null);
@@ -374,9 +535,28 @@ export default function AdminPage({
     }
   };
 
+  const fetchBackupData = async (tk = token) => {
+    if (!tk) return;
+    try {
+      const [tRes, rRes] = await Promise.all([
+        fetch('/api/admin/backup/tasks', { headers: { Authorization: `Bearer ${tk}` } }),
+        fetch('/api/admin/backup/records', { headers: { Authorization: `Bearer ${tk}` } }),
+      ]);
+      if (tRes.ok) {
+        const td = await tRes.json();
+        setBackupTasks(td.tasks || []);
+      }
+      if (rRes.ok) {
+        const rd = await rRes.json();
+        setBackupRecords(rd.records || []);
+      }
+    } catch {}
+  };
+
   useEffect(() => {
     if (token) {
       fetchOverview(token);
+      fetchBackupData(token);
     }
   }, [token]);
 
@@ -630,6 +810,103 @@ export default function AdminPage({
     }
   };
 
+  const handleSaveBackupTask = async (payload) => {
+    const isEdit = Boolean(payload.id);
+    const res = await authFetch(
+      isEdit
+        ? `/api/admin/backup/tasks/${encodeURIComponent(payload.id)}`
+        : '/api/admin/backup/tasks',
+      {
+        method: isEdit ? 'PUT' : 'POST',
+        body: JSON.stringify(payload),
+      }
+    );
+    if (!res) return;
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      showToast(data.error || '保存失败');
+      return;
+    }
+    showToast(isEdit ? '备份任务已更新' : '备份任务已创建');
+    setEditingBackupTask(null);
+    fetchBackupData();
+  };
+
+  const handleRunBackupTask = async (taskId) => {
+    setRunningBackupId(taskId);
+    try {
+      const res = await authFetch(`/api/admin/backup/tasks/${encodeURIComponent(taskId)}/run`, {
+        method: 'POST',
+      });
+      if (!res) return;
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        showToast(data.error || '备份执行失败');
+      } else {
+        showToast('云端备份执行成功');
+      }
+      fetchBackupData();
+    } finally {
+      setRunningBackupId('');
+    }
+  };
+
+  const handleDeleteBackupTask = async (taskId) => {
+    if (!window.confirm('确定删除该备份任务吗？')) return;
+    const res = await authFetch(`/api/admin/backup/tasks/${encodeURIComponent(taskId)}`, {
+      method: 'DELETE',
+    });
+    if (res?.ok) {
+      showToast('已删除备份任务');
+      fetchBackupData();
+    }
+  };
+
+  const handleRestoreRecord = async (rec) => {
+    if (!window.confirm(`确定从备份「${rec.objectKey}」恢复数据吗？当前线上分类、站点和用户数据将被替换为该快照版本。`)) {
+      return;
+    }
+    const res = await authFetch(`/api/admin/backup/records/${encodeURIComponent(rec.id)}/restore`, {
+      method: 'POST',
+    });
+    if (!res) return;
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      showToast(data.error || '恢复失败');
+      return;
+    }
+    showToast('已从云端备份成功恢复数据');
+    fetchOverview();
+  };
+
+  const handleDownloadRecord = async (rec) => {
+    const res = await fetch(`/api/admin/backup/records/${encodeURIComponent(rec.id)}/download`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (!res.ok) {
+      showToast('下载备份失败');
+      return;
+    }
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = rec.objectKey.split('/').pop() || 'navgo-backup.json';
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleDeleteRecord = async (recId) => {
+    if (!window.confirm('确定删除这条备份记录及云端文件吗？')) return;
+    const res = await authFetch(`/api/admin/backup/records/${encodeURIComponent(recId)}`, {
+      method: 'DELETE',
+    });
+    if (res?.ok) {
+      showToast('备份记录已删除');
+      fetchBackupData();
+    }
+  };
+
   const handleUpdateSiteConfig = async (e) => {
     e.preventDefault();
     const res = await authFetch('/api/admin/site-config', {
@@ -754,6 +1031,7 @@ export default function AdminPage({
       icon: Sparkles,
       badge: recommendations.filter((r) => r.status === 'pending').length,
     },
+    { id: 'backup', label: '云端备份', icon: Cloud, badge: backupRecords.length },
     { id: 'siteConfig', label: '站点设置', icon: Settings },
     { id: 'account', label: '账号安全', icon: Shield },
   ];
@@ -892,6 +1170,7 @@ export default function AdminPage({
                     }}
                   >
                     <span
+                      className="admin-row-num"
                       style={{
                         width: 30,
                         textAlign: 'center',
@@ -1256,6 +1535,178 @@ export default function AdminPage({
             </div>
           )}
 
+          {/* 云端备份 */}
+          {tab === 'backup' && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+              <div className="admin-panel">
+                <div className="admin-toolbar">
+                  <span style={{ fontSize: 14, fontWeight: 600 }}>
+                    云端备份任务（支持 Cloudflare R2 / AWS S3 / 兼容存储）
+                  </span>
+                  <button
+                    type="button"
+                    className="primary-btn"
+                    style={{
+                      width: 'auto',
+                      padding: '0 16px',
+                      height: 38,
+                      fontSize: 13.5,
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: 6,
+                    }}
+                    onClick={() => setEditingBackupTask({})}
+                  >
+                    <Plus size={15} />
+                    <span>新建备份任务</span>
+                  </button>
+                </div>
+
+                {backupTasks.length === 0 ? (
+                  <div className="empty-state">暂无云端备份任务，点击右上角「新建备份任务」开始配置</div>
+                ) : (
+                  <div className="admin-list">
+                    {backupTasks.map((t) => (
+                      <div key={t.id} className="admin-row">
+                        <div className="admin-row-info">
+                          <b>
+                            {t.name}
+                            <span className="cat-pill">{t.provider.toUpperCase()}</span>
+                            <span className="cat-pill">
+                              {t.enabled && t.schedule !== 'manual' ? `自动 (${t.schedule})` : '仅手动'}
+                            </span>
+                            {t.lastStatus && (
+                              <span
+                                className="cat-pill"
+                                style={
+                                  t.lastStatus === 'failed'
+                                    ? { background: '#fee2e2', color: '#dc2626' }
+                                    : undefined
+                                }
+                              >
+                                {t.lastStatus === 'success' ? '上次成功' : '上次失败'}
+                              </span>
+                            )}
+                          </b>
+                          <small>
+                            Bucket: {t.bucket} · 路径: {t.prefix || '/'} · 保留 {t.retainCount} 份
+                            {t.lastRunAt ? ` · 上次执行: ${new Date(t.lastRunAt).toLocaleString('zh-CN')}` : ''}
+                          </small>
+                        </div>
+                        <div className="admin-row-actions">
+                          <button
+                            type="button"
+                            className="icon-btn"
+                            disabled={runningBackupId === t.id}
+                            onClick={() => handleRunBackupTask(t.id)}
+                            title="立即执行备份"
+                          >
+                            <Play size={15} />
+                          </button>
+                          <button
+                            type="button"
+                            className="icon-btn"
+                            onClick={() => setEditingBackupTask(t)}
+                            title="编辑任务"
+                          >
+                            <Pencil size={15} />
+                          </button>
+                          <button
+                            type="button"
+                            className="icon-btn"
+                            style={{ color: '#ef4444' }}
+                            onClick={() => handleDeleteBackupTask(t.id)}
+                            title="删除任务"
+                          >
+                            <Trash2 size={15} />
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <div className="admin-panel">
+                <div className="admin-toolbar">
+                  <span style={{ fontSize: 14, fontWeight: 600 }}>
+                    备份记录（{backupRecords.length}）
+                  </span>
+                </div>
+                {backupRecords.length === 0 ? (
+                  <div className="empty-state">暂无备份记录</div>
+                ) : (
+                  <div className="admin-list">
+                    {backupRecords.map((rec) => (
+                      <div key={rec.id} className="admin-row">
+                        <div className="admin-row-info">
+                          <b>
+                            {rec.taskName}
+                            <span
+                              className="cat-pill"
+                              style={
+                                rec.status === 'failed'
+                                  ? { background: '#fee2e2', color: '#dc2626' }
+                                  : undefined
+                              }
+                            >
+                              {rec.status === 'success' ? '备份成功' : '备份失败'}
+                            </span>
+                            <span className="cat-pill">
+                              {(rec.size / 1024).toFixed(1)} KB
+                            </span>
+                          </b>
+                          <small>
+                            对象路径: {rec.objectKey}
+                            {rec.summary
+                              ? ` · 包含 ${rec.summary.sites} 站点 / ${rec.summary.categories} 分类 / ${rec.summary.users} 用户`
+                              : ''}
+                          </small>
+                          {rec.error ? (
+                            <small style={{ color: '#ef4444' }}>错误: {rec.error}</small>
+                          ) : (
+                            <small>{new Date(rec.createdAt).toLocaleString('zh-CN')}</small>
+                          )}
+                        </div>
+                        <div className="admin-row-actions">
+                          {rec.status === 'success' && (
+                            <>
+                              <button
+                                type="button"
+                                className="icon-btn"
+                                onClick={() => handleRestoreRecord(rec)}
+                                title="从此备份恢复"
+                              >
+                                <RotateCcw size={15} />
+                              </button>
+                              <button
+                                type="button"
+                                className="icon-btn"
+                                onClick={() => handleDownloadRecord(rec)}
+                                title="下载 JSON 备份"
+                              >
+                                <Download size={15} />
+                              </button>
+                            </>
+                          )}
+                          <button
+                            type="button"
+                            className="icon-btn"
+                            style={{ color: '#ef4444' }}
+                            onClick={() => handleDeleteRecord(rec.id)}
+                            title="删除记录"
+                          >
+                            <Trash2 size={15} />
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
           {/* 站点设置 */}
           {tab === 'siteConfig' && (
             <div className="admin-panel" style={{ maxWidth: 480 }}>
@@ -1367,6 +1818,14 @@ export default function AdminPage({
 
       {userDetail && (
         <UserDetailModal detail={userDetail} onClose={() => setUserDetail(null)} />
+      )}
+
+      {editingBackupTask !== null && (
+        <BackupTaskModal
+          initial={editingBackupTask.id ? editingBackupTask : null}
+          onSave={handleSaveBackupTask}
+          onClose={() => setEditingBackupTask(null)}
+        />
       )}
     </div>
   );
