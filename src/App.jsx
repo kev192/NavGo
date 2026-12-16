@@ -121,6 +121,7 @@ export default function App() {
   });
   const [turnstileSiteKey, setTurnstileSiteKey] = useState('');
   const [tagsExpanded, setTagsExpanded] = useState(false);
+  const [tagsOverflow, setTagsOverflow] = useState(false);
 
   // 主题与偏好设置
   const [themeMode, setThemeMode] = useState(() => localStorage.getItem('navi_theme') || 'light');
@@ -179,6 +180,7 @@ export default function App() {
   const searchRef = useRef(null);
   const calendarRef = useRef(null);
   const engineRef = useRef(null);
+  const tagsRef = useRef(null);
 
   // 当前生效的快速访问 ID 列表（登录态用云端，未登录态用本地）
   const activeQuickIds = userProfile ? cloudQuickIds ?? localQuickIds : localQuickIds;
@@ -549,6 +551,26 @@ export default function App() {
     });
     return Array.from(set);
   }, [browseCategorySites]);
+
+  // 检测桌面端标签是否超过一行宽度
+  useEffect(() => {
+    const el = tagsRef.current;
+    if (!el) {
+      setTagsOverflow(false);
+      return;
+    }
+    const check = () => {
+      if (tagsExpanded) {
+        setTagsOverflow(el.scrollHeight > 44);
+      } else {
+        setTagsOverflow(el.scrollHeight > el.clientHeight + 2);
+      }
+    };
+    check();
+    const ro = new ResizeObserver(check);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [availableTags, tagsExpanded, view, browseCategory]);
 
   const filteredBrowseSites = useMemo(() => {
     let list = browseCategorySites;
@@ -1335,22 +1357,26 @@ export default function App() {
 
                 <div className="browse-main">
                   {availableTags.length > 0 && (
-                    <div className={`tags${tagsExpanded ? ' expanded' : ''}`}>
-                      {availableTags.map((tag, idx) => (
-                        <button
-                          key={tag}
-                          type="button"
-                          className={`${browseTag === tag ? 'on' : ''}${idx >= 12 ? ' tag-extra' : ''}`.trim()}
-                          onClick={() => setBrowseTag((prev) => (prev === tag ? '' : tag))}
-                        >
-                          # {tag}
-                        </button>
-                      ))}
-                      {availableTags.length > 12 && (
+                    <div className="tags-bar">
+                      <div
+                        ref={tagsRef}
+                        className={`tags${tagsExpanded ? ' expanded' : ''}`}
+                      >
+                        {availableTags.map((tag) => (
+                          <button
+                            key={tag}
+                            type="button"
+                            className={browseTag === tag ? 'on' : ''}
+                            onClick={() => setBrowseTag((prev) => (prev === tag ? '' : tag))}
+                          >
+                            # {tag}
+                          </button>
+                        ))}
+                      </div>
+                      {(tagsOverflow || tagsExpanded) && (
                         <button
                           type="button"
                           className="tags-toggle-btn"
-                          style={{ color: 'var(--blue)', fontWeight: 500 }}
                           onClick={() => setTagsExpanded((v) => !v)}
                         >
                           {tagsExpanded ? '收起标签' : `展开全部 (${availableTags.length})`}

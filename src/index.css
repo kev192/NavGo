@@ -1009,13 +1009,12 @@ article.card .card-info small {
   min-width: 0;
 }
 
-.tags {
+.tags-bar {
   position: sticky;
   top: 10px;
   z-index: 15;
   display: flex;
-  align-items: center;
-  flex-wrap: wrap;
+  align-items: flex-start;
   gap: 8px;
   padding: 6px 0 10px;
   margin-bottom: 10px;
@@ -1023,15 +1022,28 @@ article.card .card-info small {
   -webkit-backdrop-filter: blur(10px);
 }
 
-.tags:not(.expanded) .tag-extra {
-  display: none;
+.tags {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  max-height: 36px;
+  overflow: hidden;
+}
+
+.tags.expanded {
+  max-height: none;
+  overflow: visible;
 }
 
 .tags::-webkit-scrollbar {
   display: none;
 }
 
-.tags button {
+.tags button,
+.tags-toggle-btn {
   padding: 6px 13px;
   border-radius: 20px;
   background: var(--card);
@@ -1043,7 +1055,14 @@ article.card .card-info small {
   transition: background-color 0.2s, color 0.2s;
 }
 
-.tags button:hover {
+.tags-toggle-btn {
+  flex-shrink: 0;
+  color: var(--blue);
+  font-weight: 500;
+}
+
+.tags button:hover,
+.tags-toggle-btn:hover {
   color: var(--ink);
 }
 
@@ -1496,15 +1515,16 @@ footer.footer a:hover {
     box-shadow: none;
   }
 
-  .tags {
+  .tags-bar {
     position: static;
-    flex-wrap: nowrap;
-    overflow-x: auto;
     backdrop-filter: none;
   }
 
-  .tags:not(.expanded) .tag-extra {
-    display: inline-block;
+  .tags {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    max-height: none;
+    scrollbar-width: none;
   }
 
   .tags-toggle-btn {
