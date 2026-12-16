@@ -7,11 +7,17 @@ const DEFAULT_CATEGORIES = CATEGORIES.filter((c) => c !== '全部').map((name, i
   guestVisible: true,
 }));
 
+const DEFAULT_SITE_CONFIG = {
+  siteName: 'NavGo',
+  siteTitle: 'NavGo · 你的浏览器起始页',
+};
+
 // 本地未绑定 KV 时的内存回退存储
 const memoryStore = {
   sites: null,
   categories: null,
   defaultQuickIds: null,
+  siteConfig: null,
   recommendations: [],
   adminAuth: null,
   usersIndex: [],
@@ -119,6 +125,39 @@ async function getDefaultQuickIds(env) {
   return DEFAULT_QUICK_IDS;
 }
 
+async function getSiteConfig(env) {
+  const stored = await readStore(env, 'siteConfig', null);
+  return {
+    siteName: stored?.siteName || DEFAULT_SITE_CONFIG.siteName,
+    siteTitle: stored?.siteTitle || DEFAULT_SITE_CONFIG.siteTitle,
+  };
+}
+
+async function verifyTurnstile(token, env, request) {
+  if (!env.TURNSTILE_SITE_KEY || !env.TURNSTILE_SECRET_KEY) {
+    return { ok: true };
+  }
+  if (!token) {
+    return { ok: false, error: '请先完成人机验证' };
+  }
+  const form = new URLSearchParams();
+  form.set('secret', env.TURNSTILE_SECRET_KEY);
+  form.set('response', token);
+  const ip = request.headers.get('CF-Connecting-IP');
+  if (ip) form.set('remoteip', ip);
+
+  try {
+    const res = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', {
+      method: 'POST',
+      body: form,
+    });
+    const data = await res.json();
+    return data.success ? { ok: true } : { ok: false, error: '人机验证未通过，请重试' };
+  } catch {
+    return { ok: false, error: '人机验证服务暂不可用' };
+  }
+}
+
 async function hmacSign(payload, secret) {
   const key = await crypto.subtle.importKey(
     'raw',
@@ -217,18 +256,21 @@ export default {
       });
     }
 
-    // 公开：获取分类、站点列表与默认快速访问（默认均为游客可见）
+    // 公开：获取分类、站点列表、默认快速访问与站点基础配置
     if (pathname === '/api/sites' && method === 'GET') {
-      const [allSites, allCategories, defaultQuickIds] = await Promise.all([
+      const [allSites, allCategories, defaultQuickIds, siteConfig] = await Promise.all([
         getSites(env),
         getCategories(env),
         getDefaultQuickIds(env),
+        getSiteConfig(env),
       ]);
 
       return json({
         categories: allCategories,
         sites: allSites,
         defaultQuickIds,
+        siteConfig,
+        turnstileSiteKey: env.TURNSTILE_SITE_KEY || '',
       });
     }
 
@@ -383,6 +425,10 @@ export default {
     // ========== 公开投稿 ==========
     if (pathname === '/api/recommend' && method === 'POST') {
       const body = await request.json().catch(() => null);
+      const ts = await verifyTurnstile(body?.turnstileToken, env, request);
+      if (!ts.ok) {
+        return json({ error: ts.error }, 403);
+      }
       if (!body?.name || !body?.url) {
         return json({ error: '请填写网站名称和地址' }, 400);
       }
@@ -403,6 +449,10 @@ export default {
     // ========== 管理员后台 ==========
     if (pathname === '/api/admin/login' && method === 'POST') {
       const body = await request.json().catch(() => null);
+      const ts = await verifyTurnstile(body?.turnstileToken, env, request);
+      if (!ts.ok) {
+        return json({ error: ts.error }, 403);
+      }
       const admin = await getAdminAuth(env);
       const inputUser = body?.username ? String(body.username).trim() : admin.username;
       if (inputUser !== admin.username || !body?.password || body.password !== admin.password) {
@@ -431,11 +481,12 @@ export default {
       }
 
       if (pathname === '/api/admin/overview' && method === 'GET') {
-        const [sites, categories, defaultQuickIds, recommendations, usersIndex, admin] =
+        const [sites, categories, defaultQuickIds, siteConfig, recommendations, usersIndex, admin] =
           await Promise.all([
             getSites(env),
             getCategories(env),
             getDefaultQuickIds(env),
+            getSiteConfig(env),
             readStore(env, 'recommendations', []),
             readStore(env, 'usersIndex', []),
             getAdminAuth(env),
@@ -460,11 +511,22 @@ export default {
           sites,
           categories,
           defaultQuickIds,
+          siteConfig,
           recommendations,
           users,
           adminUsername: admin.username,
           kvBound: Boolean(env.NAVI_KV),
         });
+      }
+
+      // 后台：更新站点名称与浏览器标题配置
+      if (pathname === '/api/admin/site-config' && method === 'PUT') {
+        const body = await request.json().catch(() => null);
+        const siteName = String(body?.siteName || '').trim() || DEFAULT_SITE_CONFIG.siteName;
+        const siteTitle = String(body?.siteTitle || '').trim() || DEFAULT_SITE_CONFIG.siteTitle;
+        const nextConfig = { siteName, siteTitle };
+        await writeStore(env, 'siteConfig', nextConfig);
+        return json({ ok: true, siteConfig: nextConfig });
       }
 
       // 后台：更新默认快速访问站点列表

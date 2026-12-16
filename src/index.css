@@ -1446,6 +1446,7 @@ footer.footer a:hover {
   .browse .cards {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 10px;
+    width: 100%;
   }
 
   .inner {
@@ -1456,7 +1457,12 @@ footer.footer a:hover {
 
   .browse .content {
     flex-direction: column;
+    align-items: stretch;
     gap: 12px;
+  }
+
+  .browse-main {
+    width: 100%;
   }
 
   .browse aside {
@@ -1497,6 +1503,8 @@ footer.footer a:hover {
 @media (max-width: 560px) {
   article.card {
     border-radius: 15px;
+    min-width: 0;
+    overflow: hidden;
   }
 
   article.card a.card-link {
@@ -1505,6 +1513,10 @@ footer.footer a:hover {
     gap: 8px;
     min-height: 82px;
     padding: 14px 28px 14px 12px;
+  }
+
+  article.card .card-info {
+    width: 100%;
   }
 
   article.card .logo {

@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import { ArrowDown, ArrowUp, Pencil, Search, Trash2, X } from 'lucide-react';
 import { CATEGORIES } from '../data/sites';
 import SiteIcon from './SiteIcon';
+import TurnstileWidget from './TurnstileWidget';
 
 function ModalShell({ title, onClose, children }) {
   return (
@@ -349,16 +350,24 @@ export function QuickAccessPickerModal({
   );
 }
 
-export function RecommendModal({ onSubmit, onClose }) {
+export function RecommendModal({ turnstileSiteKey = '', onSubmit, onClose }) {
   const [name, setName] = useState('');
   const [url, setUrl] = useState('');
   const [category, setCategory] = useState('AI 工具');
   const [reason, setReason] = useState('');
+  const [turnstileToken, setTurnstileToken] = useState('');
 
   const handleSubmit = (e) => {
     e.preventDefault();
     if (!name.trim() || !url.trim()) return;
-    onSubmit({ name: name.trim(), url: url.trim(), category, reason: reason.trim() });
+    if (turnstileSiteKey && !turnstileToken) return;
+    onSubmit({
+      name: name.trim(),
+      url: url.trim(),
+      category,
+      reason: reason.trim(),
+      turnstileToken,
+    });
     onClose();
   };
 
@@ -404,7 +413,12 @@ export function RecommendModal({ onSubmit, onClose }) {
             onChange={(e) => setReason(e.target.value)}
           />
         </div>
-        <button type="submit" className="primary-btn">
+        <TurnstileWidget siteKey={turnstileSiteKey} onVerify={setTurnstileToken} />
+        <button
+          type="submit"
+          className="primary-btn"
+          disabled={Boolean(turnstileSiteKey && !turnstileToken)}
+        >
           提交审核
         </button>
       </form>

@@ -110,6 +110,11 @@ export default function App() {
   const [serverCategories, setServerCategories] = useState(() =>
     CATEGORIES.filter((c) => c !== '全部')
   );
+  const [siteConfig, setSiteConfig] = useState({
+    siteName: 'NavGo',
+    siteTitle: 'NavGo · 你的浏览器起始页',
+  });
+  const [turnstileSiteKey, setTurnstileSiteKey] = useState('');
 
   // 主题与偏好设置
   const [themeMode, setThemeMode] = useState(() => localStorage.getItem('navi_theme') || 'light');
@@ -213,6 +218,15 @@ export default function App() {
         if (Array.isArray(data.categories) && data.categories.length > 0) {
           setServerCategories(data.categories.map((c) => c.name));
         }
+        if (data.siteConfig) {
+          setSiteConfig({
+            siteName: data.siteConfig.siteName || 'NavGo',
+            siteTitle: data.siteConfig.siteTitle || 'NavGo · 你的浏览器起始页',
+          });
+        }
+        if (typeof data.turnstileSiteKey === 'string') {
+          setTurnstileSiteKey(data.turnstileSiteKey);
+        }
         // 若本地浏览器从未保存过快速访问，使用管理员配置的默认快速访问
         if (
           Array.isArray(data.defaultQuickIds) &&
@@ -227,6 +241,26 @@ export default function App() {
       active = false;
     };
   }, [view]);
+
+  // 同步浏览器标签页标题
+  useEffect(() => {
+    if (siteConfig.siteTitle) {
+      document.title = siteConfig.siteTitle;
+    }
+  }, [siteConfig.siteTitle]);
+
+  // 登录用户的自建分类下卡片数量为空时，自动删除该空自建分类
+  useEffect(() => {
+    if (!userProfile || !syncReadyRef.current || customCategories.length === 0) return;
+    const usedCats = new Set(myFavoriteSites.map((s) => s.category));
+    const nonEmpty = customCategories.filter((c) => usedCats.has(c));
+    if (nonEmpty.length !== customCategories.length) {
+      setCustomCategories(nonEmpty);
+      if (browseCategory !== '全部' && !nonEmpty.includes(browseCategory)) {
+        setBrowseCategory('全部');
+      }
+    }
+  }, [userProfile, customCategories, myFavoriteSites, browseCategory]);
 
   // 监听滚动显示回到顶部按钮
   useEffect(() => {
@@ -824,8 +858,8 @@ export default function App() {
               switchView('home');
             }}
           >
-            <img src="/navgo-icon.png" alt="NavGo" style={{ borderRadius: 10 }} />
-            <span>NavGo</span>
+            <img src="/navgo-icon.png" alt={siteConfig.siteName} style={{ borderRadius: 10 }} />
+            <span>{siteConfig.siteName}</span>
           </a>
 
           <nav className="pill-nav" aria-label="主导航">
@@ -933,6 +967,8 @@ export default function App() {
         {view === 'admin' ? (
           <AdminPage
             token={adminToken}
+            turnstileSiteKey={turnstileSiteKey}
+            onSiteConfigChange={setSiteConfig}
             onLoginSuccess={(tk) => {
               sessionStorage.setItem(ADMIN_TOKEN_KEY, tk);
               setAdminToken(tk);
@@ -1402,7 +1438,7 @@ export default function App() {
       {/* 页脚（管理后台页面不渲染前台页脚） */}
       {view !== 'admin' && (
         <footer className="footer">
-          <span>© 2026 NavGo</span>
+          <span>© 2026 {siteConfig.siteName}</span>
           <button type="button" onClick={() => setModal('dmca')}>
             版权与 DMCA
           </button>
@@ -1512,13 +1548,19 @@ export default function App() {
 
       {modal === 'recommend' && (
         <RecommendModal
+          turnstileSiteKey={turnstileSiteKey}
           onSubmit={async (payload) => {
             try {
-              await fetch('/api/recommend', {
+              const res = await fetch('/api/recommend', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify(payload),
               });
+              const data = await res.json().catch(() => ({}));
+              if (!res.ok) {
+                showToast(data.error || '提交失败，请重试');
+                return;
+              }
             } catch {}
             showToast('已提交推荐，感谢你的分享！');
           }}

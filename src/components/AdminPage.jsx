@@ -14,6 +14,7 @@ import {
   Pencil,
   Plus,
   Search,
+  Settings,
   Shield,
   Sparkles,
   Trash2,
@@ -23,6 +24,7 @@ import {
   Zap,
 } from 'lucide-react';
 import SiteIcon from './SiteIcon';
+import TurnstileWidget from './TurnstileWidget';
 
 function AdminSiteModal({ initial, categoryNames, onSave, onClose }) {
   const [name, setName] = useState(initial?.name || '');
@@ -299,6 +301,8 @@ function UserDetailModal({ detail, onClose }) {
 
 export default function AdminPage({
   token,
+  turnstileSiteKey = '',
+  onSiteConfigChange,
   onLoginSuccess,
   onLogout,
   onBackHome,
@@ -306,9 +310,10 @@ export default function AdminPage({
 }) {
   const [username, setUsername] = useState('admin');
   const [password, setPassword] = useState('');
+  const [turnstileToken, setTurnstileToken] = useState('');
   const [loading, setLoading] = useState(false);
 
-  const [tab, setTab] = useState('sites'); // 'sites' | 'categories' | 'defaultQuick' | 'users' | 'recommendations' | 'account'
+  const [tab, setTab] = useState('sites'); // 'sites' | 'categories' | 'defaultQuick' | 'users' | 'recommendations' | 'siteConfig' | 'account'
   const [sites, setSites] = useState([]);
   const [categories, setCategories] = useState([]);
   const [defaultQuickIds, setDefaultQuickIds] = useState([]);
@@ -316,6 +321,10 @@ export default function AdminPage({
   const [users, setUsers] = useState([]);
   const [adminUsername, setAdminUsername] = useState('admin');
   const [kvBound, setKvBound] = useState(false);
+
+  // 站点基础配置
+  const [siteName, setSiteName] = useState('NavGo');
+  const [siteTitle, setSiteTitle] = useState('NavGo · 你的浏览器起始页');
 
   const [catFilter, setCatFilter] = useState('全部');
   const [search, setSearch] = useState('');
@@ -349,6 +358,10 @@ export default function AdminPage({
       setSites(data.sites || []);
       setCategories(data.categories || []);
       setDefaultQuickIds(data.defaultQuickIds || []);
+      if (data.siteConfig) {
+        setSiteName(data.siteConfig.siteName || 'NavGo');
+        setSiteTitle(data.siteConfig.siteTitle || 'NavGo · 你的浏览器起始页');
+      }
       setRecommendations(data.recommendations || []);
       setUsers(data.users || []);
       setAdminUsername(data.adminUsername || 'admin');
@@ -369,12 +382,16 @@ export default function AdminPage({
 
   const handleLogin = async (e) => {
     e.preventDefault();
+    if (turnstileSiteKey && !turnstileToken) {
+      showToast('请先完成人机验证');
+      return;
+    }
     setLoading(true);
     try {
       const res = await fetch('/api/admin/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ username: username.trim(), password }),
+        body: JSON.stringify({ username: username.trim(), password, turnstileToken }),
       });
       const data = await res.json();
       if (!res.ok) {
@@ -613,6 +630,22 @@ export default function AdminPage({
     }
   };
 
+  const handleUpdateSiteConfig = async (e) => {
+    e.preventDefault();
+    const res = await authFetch('/api/admin/site-config', {
+      method: 'PUT',
+      body: JSON.stringify({ siteName: siteName.trim(), siteTitle: siteTitle.trim() }),
+    });
+    if (!res) return;
+    const data = await res.json().catch(() => ({}));
+    if (res.ok && data.siteConfig) {
+      onSiteConfigChange?.(data.siteConfig);
+      showToast('网站名称与浏览器标题已更新');
+    } else {
+      showToast(data.error || '保存失败');
+    }
+  };
+
   const handleUpdateAccount = async (e) => {
     e.preventDefault();
     if (newPassword && newPassword !== confirmPassword) {
@@ -696,7 +729,12 @@ export default function AdminPage({
                 required
               />
             </div>
-            <button type="submit" className="primary-btn" disabled={loading}>
+            <TurnstileWidget siteKey={turnstileSiteKey} onVerify={setTurnstileToken} />
+            <button
+              type="submit"
+              className="primary-btn"
+              disabled={loading || Boolean(turnstileSiteKey && !turnstileToken)}
+            >
               {loading ? '验证中...' : '进入管理后台'}
             </button>
           </form>
@@ -716,6 +754,7 @@ export default function AdminPage({
       icon: Sparkles,
       badge: recommendations.filter((r) => r.status === 'pending').length,
     },
+    { id: 'siteConfig', label: '站点设置', icon: Settings },
     { id: 'account', label: '账号安全', icon: Shield },
   ];
 
@@ -1214,6 +1253,38 @@ export default function AdminPage({
                   ))}
                 </div>
               )}
+            </div>
+          )}
+
+          {/* 站点设置 */}
+          {tab === 'siteConfig' && (
+            <div className="admin-panel" style={{ maxWidth: 480 }}>
+              <h3 style={{ margin: '0 0 14px', fontSize: 17 }}>网站名称与浏览器标题</h3>
+              <form onSubmit={handleUpdateSiteConfig}>
+                <div className="field">
+                  <label>前台左上角网站名称（同步更新页脚版权名称）</label>
+                  <input
+                    type="text"
+                    placeholder="NavGo"
+                    value={siteName}
+                    onChange={(e) => setSiteName(e.target.value)}
+                    required
+                  />
+                </div>
+                <div className="field">
+                  <label>浏览器标签页标题（document.title）</label>
+                  <input
+                    type="text"
+                    placeholder="NavGo · 你的浏览器起始页"
+                    value={siteTitle}
+                    onChange={(e) => setSiteTitle(e.target.value)}
+                    required
+                  />
+                </div>
+                <button type="submit" className="primary-btn">
+                  保存站点设置
+                </button>
+              </form>
             </div>
           )}
 
