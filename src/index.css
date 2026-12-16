@@ -107,6 +107,7 @@ button {
 
 .land.compact {
   height: 360px;
+  background-position: center -56px;
 }
 
 /* 顶部 Header */
@@ -910,6 +911,7 @@ article.card .card-info small {
   font-size: 32px;
   font-weight: 650;
   line-height: 1.2;
+  text-shadow: 0 2px 16px var(--bg), 0 0 8px var(--bg);
 }
 
 .inner-search {
