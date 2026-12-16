@@ -494,7 +494,7 @@ export default function AdminPage({
   onBackHome,
   showToast,
 }) {
-  const [username, setUsername] = useState('admin');
+  const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [turnstileToken, setTurnstileToken] = useState('');
   const [turnstileResetKey, setTurnstileResetKey] = useState(0);
@@ -1030,7 +1030,7 @@ export default function AdminPage({
               <label>管理员账号</label>
               <input
                 type="text"
-                placeholder="admin"
+                placeholder="请输入管理员账号"
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
                 required
