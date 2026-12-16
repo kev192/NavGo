@@ -428,7 +428,7 @@ export default {
     }
   },
 
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const url = new URL(request.url);
     const { pathname } = url;
 
@@ -471,6 +471,65 @@ export default {
         ok: true,
         runtime: 'cloudflare-workers',
         kvBound: Boolean(env.NAVI_KV),
+      });
+    }
+
+    // 公开：同域图标代理（解决中国大陆无代理环境下 Google Favicon 无法访问的问题）
+    if (pathname === '/api/favicon' && method === 'GET') {
+      const domain = String(url.searchParams.get('domain') || '')
+        .trim()
+        .toLowerCase();
+      if (
+        !domain ||
+        domain.length > 253 ||
+        domain.includes('..') ||
+        !/^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(domain)
+      ) {
+        return new Response(null, { status: 400 });
+      }
+
+      const cache = caches.default;
+      const cacheKey = new Request(url.toString(), { method: 'GET' });
+      const cached = await cache.match(cacheKey);
+      if (cached) return cached;
+
+      const candidates = [
+        `https://www.google.com/s2/favicons?domain=${encodeURIComponent(domain)}&sz=64`,
+        `https://icons.duckduckgo.com/ip3/${encodeURIComponent(domain)}.ico`,
+        `https://${domain}/favicon.ico`,
+      ];
+
+      for (const target of candidates) {
+        try {
+          const upstream = await fetch(target, {
+            headers: { 'User-Agent': 'NavGo-Favicon-Proxy/1.0' },
+            cf: { cacheTtl: 604800, cacheEverything: true },
+          });
+          if (!upstream.ok) continue;
+          const ct = (upstream.headers.get('content-type') || '').toLowerCase();
+          if (!ct.includes('image') && !ct.includes('icon')) continue;
+          const buf = await upstream.arrayBuffer();
+          if (!buf || buf.byteLength < 16) continue;
+
+          const resp = new Response(buf, {
+            status: 200,
+            headers: {
+              'Content-Type': ct,
+              'Cache-Control': 'public, max-age=604800, s-maxage=604800',
+              'X-Favicon-Source': new URL(target).hostname,
+            },
+          });
+          if (ctx?.waitUntil) {
+            ctx.waitUntil(cache.put(cacheKey, resp.clone()));
+          }
+          return resp;
+        } catch {
+          // 尝试下一个图标源
+        }
+      }
+      return new Response(null, {
+        status: 404,
+        headers: { 'Cache-Control': 'public, max-age=3600' },
       });
     }
 

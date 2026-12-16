@@ -212,6 +212,7 @@ export default function App() {
   const [draggedQuickId, setDraggedQuickId] = useState(null);
   const [draggedFavId, setDraggedFavId] = useState(null);
   const [replacingQuickId, setReplacingQuickId] = useState(null);
+  const [editingFavoriteSite, setEditingFavoriteSite] = useState(null);
   const [unstarTarget, setUnstarTarget] = useState(null);
 
   // 分类与筛选状态
@@ -810,6 +811,53 @@ export default function App() {
       prev.includes(payload.category) ? prev : [...prev, payload.category]
     );
     showToast(`已添加「${payload.name}」到我的收藏`);
+  };
+
+  // 我的收藏：右键编辑卡片信息（支持本地与登录状态）
+  const handleUpdateFavoriteSite = (targetSite, payload) => {
+    const isCustom = activeCustomSites.some((s) => s.id === targetSite.id);
+    if (isCustom) {
+      updateActiveCustomSites((prev) =>
+        prev.map((s) =>
+          s.id === targetSite.id
+            ? {
+                ...s,
+                name: payload.name,
+                url: payload.url,
+                category: payload.category,
+                tags: payload.tags || [],
+                desc: payload.desc,
+              }
+            : s
+        )
+      );
+    } else {
+      // 若编辑的是从「探索」收藏来的系统预设站点，转为个人自建副本，避免影响全局预设
+      const newId = `fav-${Date.now()}`;
+      const customCopy = {
+        ...targetSite,
+        id: newId,
+        name: payload.name,
+        url: payload.url,
+        category: payload.category,
+        tags: payload.tags || [],
+        desc: payload.desc,
+      };
+      updateActiveCustomSites((prev) => [customCopy, ...prev]);
+      updateActiveFavoriteIds((prev) =>
+        prev.map((id) => (id === targetSite.id ? newId : id))
+      );
+      if (activeQuickIds.includes(targetSite.id)) {
+        updateActiveQuickIds((prev) =>
+          prev.map((id) => (id === targetSite.id ? newId : id))
+        );
+      }
+    }
+    updateActiveCustomCategories((prev) =>
+      prev.includes(payload.category) ? prev : [...prev, payload.category]
+    );
+    setEditingFavoriteSite(null);
+    showToast(`已更新「${payload.name}」`);
   };
 
   // 我的收藏页面卡片拖动排序
@@ -1568,6 +1616,13 @@ export default function App() {
                               if (canDragFav) handleDropFavoriteReorder(site.id);
                             }}
                             onDragEnd={() => setDraggedFavId(null)}
+                            onContextMenu={(e) => {
+                              if (view === 'favorites') {
+                                e.preventDefault();
+                                setEditingFavoriteSite(site);
+                                setModal('editFavorite');
+                              }
+                            }}
                             style={
                               draggedFavId === site.id
                                 ? { opacity: 0.45 }
@@ -1690,6 +1745,18 @@ export default function App() {
           customCategories={favoritesCategoryNames}
           onAdd={handleAddFavoriteSite}
           onClose={() => setModal(null)}
+        />
+      )}
+
+      {modal === 'editFavorite' && editingFavoriteSite && (
+        <AddFavoriteModal
+          initialSite={editingFavoriteSite}
+          customCategories={favoritesCategoryNames}
+          onAdd={(payload) => handleUpdateFavoriteSite(editingFavoriteSite, payload)}
+          onClose={() => {
+            setEditingFavoriteSite(null);
+            setModal(null);
+          }}
         />
       )}
 

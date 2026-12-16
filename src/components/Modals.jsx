@@ -117,16 +117,24 @@ export function SettingsModal({
 
 export function AddFavoriteModal({
   customCategories = [],
+  initialSite = null,
   onAdd,
   onClose,
 }) {
-  const [name, setName] = useState('');
-  const [url, setUrl] = useState('');
-  const [creatingCat, setCreatingCat] = useState(customCategories.length === 0);
-  const [category, setCategory] = useState(customCategories[0] || '');
-  const [customCatName, setCustomCatName] = useState('');
-  const [tagsInput, setTagsInput] = useState('');
-  const [desc, setDesc] = useState('');
+  const isEdit = Boolean(initialSite);
+  const initialCat = initialSite?.category || customCategories[0] || '';
+  const hasInitialCat = initialCat && customCategories.includes(initialCat);
+  const [name, setName] = useState(initialSite?.name || '');
+  const [url, setUrl] = useState(initialSite?.url || '');
+  const [creatingCat, setCreatingCat] = useState(
+    isEdit ? !hasInitialCat : customCategories.length === 0
+  );
+  const [category, setCategory] = useState(hasInitialCat ? initialCat : customCategories[0] || '');
+  const [customCatName, setCustomCatName] = useState(hasInitialCat ? '' : initialCat);
+  const [tagsInput, setTagsInput] = useState(
+    Array.isArray(initialSite?.tags) ? initialSite.tags.join(', ') : ''
+  );
+  const [desc, setDesc] = useState(initialSite?.desc || '');
 
   const handleSubmit = (e) => {
     e.preventDefault();
@@ -153,7 +161,7 @@ export function AddFavoriteModal({
   };
 
   return (
-    <ModalShell title="添加收藏网站" onClose={onClose}>
+    <ModalShell title={isEdit ? '编辑收藏网站' : '添加收藏网站'} onClose={onClose}>
       <form onSubmit={handleSubmit}>
         <div className="field">
           <label>网站名称</label>
@@ -225,7 +233,7 @@ export function AddFavoriteModal({
           />
         </div>
         <button type="submit" className="primary-btn">
-          保存到我的收藏
+          {isEdit ? '保存修改' : '保存到我的收藏'}
         </button>
       </form>
     </ModalShell>

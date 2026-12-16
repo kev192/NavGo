@@ -171,7 +171,7 @@ export default function SiteIcon({ site, className = 'logo' }) {
     return (
       <span className={className}>
         <img
-          src={`https://www.google.com/s2/favicons?domain=${encodeURIComponent(domain)}&sz=64`}
+          src={`/api/favicon?domain=${encodeURIComponent(domain)}`}
           alt={site.name}
           loading="lazy"
           onError={() => setImgFailed(true)}
