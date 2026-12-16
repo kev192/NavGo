@@ -42,6 +42,7 @@
 *::before,
 *::after {
   box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
 }
 
 html,
@@ -1402,7 +1403,16 @@ footer.footer a:hover {
     left: 50%;
     transform: translateX(-50%);
     z-index: 50;
-    box-shadow: 0 4px 30px #20375724;
+    background: rgba(255, 255, 255, 0.94);
+    border-color: rgba(220, 230, 242, 0.9);
+    backdrop-filter: blur(24px);
+    -webkit-backdrop-filter: blur(24px);
+    box-shadow: 0 8px 32px #162d4d26;
+  }
+
+  :root[data-theme='dark'] nav.pill-nav {
+    background: rgba(24, 37, 56, 0.94);
+    border-color: rgba(255, 255, 255, 0.14);
   }
 
   nav.pill-nav button {
@@ -1844,4 +1854,14 @@ footer.footer a:hover {
     width: 40px;
     height: 40px;
   }
+}
+
+/* 移动端与桌面端轻量触控反馈（替代默认蓝色高亮块） */
+.icon-btn:active,
+.login-btn:active,
+nav.pill-nav button:active,
+.chips button:active,
+.tags button:active,
+.browse aside button:active {
+  transform: scale(0.96);
 }

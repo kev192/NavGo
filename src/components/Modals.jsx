@@ -74,9 +74,21 @@ export function SettingsModal({
         <span>在新标签页打开网站</span>
       </label>
 
-      <button type="button" className="ghost-btn" onClick={onExport} style={{ margin: '6px 0 12px' }}>
-        导出收藏
-      </button>
+      <div className="field" style={{ marginTop: 8 }}>
+        <label>导出 JSON 收藏</label>
+        <div className="file-box">
+          <button
+            type="button"
+            onClick={onExport}
+            style={{ color: 'var(--blue)', fontWeight: 500, flexShrink: 0 }}
+          >
+            导出文件
+          </button>
+          <span style={{ color: 'var(--sub)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+            备份快速访问与我的收藏
+          </span>
+        </div>
+      </div>
 
       <div className="field">
         <label>导入 JSON 收藏</label>
