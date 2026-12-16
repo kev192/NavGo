@@ -202,6 +202,37 @@ function AdminPickQuickModal({ sites, existingIds, onPick, onClose }) {
   );
 }
 
+function getNextBackupTimeText(task) {
+  if (!task?.enabled || !task.schedule || task.schedule === 'manual') {
+    return '';
+  }
+  const intervalMap = {
+    every12h: 12 * 3600 * 1000,
+    daily: 24 * 3600 * 1000,
+    weekly: 7 * 24 * 3600 * 1000,
+  };
+  const interval = intervalMap[task.schedule];
+  if (!interval) return '';
+
+  const now = Date.now();
+  const nextWholeHour = (ts) => {
+    const d = new Date(ts);
+    if (d.getMinutes() > 0 || d.getSeconds() > 0 || d.getMilliseconds() > 0) {
+      d.setHours(d.getHours() + 1);
+    }
+    d.setMinutes(0, 0, 0);
+    return d.getTime();
+  };
+
+  if (!task.lastRunAt) {
+    return new Date(nextWholeHour(now + 1000)).toLocaleString('zh-CN');
+  }
+  const lastTs = new Date(task.lastRunAt).getTime();
+  const dueTs = lastTs + interval - 5 * 60 * 1000;
+  const triggerTs = dueTs <= now ? nextWholeHour(now + 1000) : nextWholeHour(dueTs);
+  return new Date(triggerTs).toLocaleString('zh-CN');
+}
+
 function BackupTaskModal({ initial, onSave, onClose }) {
   const [name, setName] = useState(initial?.name || 'Cloudflare R2 备份');
   const [provider, setProvider] = useState(initial?.provider || 'r2');
@@ -1591,6 +1622,7 @@ export default function AdminPage({
                           <small>
                             Bucket: {t.bucket} · 路径: {t.prefix || '/'} · 保留 {t.retainCount} 份
                             {t.lastRunAt ? ` · 上次执行: ${new Date(t.lastRunAt).toLocaleString('zh-CN')}` : ''}
+                            {getNextBackupTimeText(t) ? ` · 下次执行: ${getNextBackupTimeText(t)}` : ''}
                           </small>
                         </div>
                         <div className="admin-row-actions">
