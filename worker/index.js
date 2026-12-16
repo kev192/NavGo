@@ -161,6 +161,27 @@ async function verifyTurnstile(token, env, request) {
   }
 }
 
+function timingSafeEqualStr(a, b) {
+  if (typeof a !== 'string' || typeof b !== 'string' || a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) {
+    diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  }
+  return diff === 0;
+}
+
+function isValidHttpUrl(raw) {
+  try {
+    const u = new URL(String(raw || '').trim());
+    return u.protocol === 'http:' || u.protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
+const ADMIN_TOKEN_TTL_SEC = 7 * 24 * 3600;
+const USER_TOKEN_TTL_MS = 30 * 24 * 3600 * 1000;
+
 async function hmacSign(payload, secret) {
   const key = await crypto.subtle.importKey(
     'raw',
@@ -187,8 +208,13 @@ async function verifyAdminToken(token, username, secret) {
   const payload = token.slice(0, idx);
   const hex = token.slice(idx + 1);
   if (!payload || !hex || !payload.startsWith(`${username}:`)) return false;
+  const ts = Number(payload.slice(username.length + 1));
+  const nowSec = Math.floor(Date.now() / 1000);
+  if (!Number.isFinite(ts) || nowSec - ts > ADMIN_TOKEN_TTL_SEC || ts > nowSec + 60) {
+    return false;
+  }
   const expected = await hmacSign(payload, secret);
-  return hex === expected;
+  return timingSafeEqualStr(hex, expected);
 }
 
 async function isAdminRequest(request, env) {
@@ -231,12 +257,44 @@ async function verifyUserToken(request, env) {
   if (!payload || !hex) return null;
   const secret = env.USER_JWT_SECRET || env.ADMIN_PASSWORD || 'navgo-user-secret';
   const expected = await hmacSign(payload, secret);
-  if (hex !== expected) return null;
+  if (!timingSafeEqualStr(hex, expected)) return null;
   try {
-    return JSON.parse(fromBase64Url(payload));
+    const user = JSON.parse(fromBase64Url(payload));
+    if (
+      !user ||
+      typeof user.iat !== 'number' ||
+      Date.now() - user.iat > USER_TOKEN_TTL_MS
+    ) {
+      return null;
+    }
+    return user;
   } catch {
     return null;
   }
+}
+
+function getCookieValue(request, name) {
+  const raw = request.headers.get('Cookie') || '';
+  for (const part of raw.split(';')) {
+    const idx = part.indexOf('=');
+    if (idx === -1) continue;
+    const k = part.slice(0, idx).trim();
+    if (k === name) return decodeURIComponent(part.slice(idx + 1).trim());
+  }
+  return '';
+}
+
+function oauthStateCookie(value, urlObj, maxAge = 600) {
+  const secure = urlObj.protocol === 'https:' ? '; Secure' : '';
+  return `navgo_oauth_state=${encodeURIComponent(
+    value
+  )}; Path=/api/auth/callback; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${secure}`;
+}
+
+function redirectWithCookies(location, cookies = []) {
+  const headers = new Headers({ Location: location });
+  for (const c of cookies) headers.append('Set-Cookie', c);
+  return new Response(null, { status: 302, headers });
 }
 
 async function buildBackupSnapshot(env) {
@@ -354,12 +412,19 @@ export default {
       daily: 24 * 3600 * 1000,
       weekly: 7 * 24 * 3600 * 1000,
     };
-    for (const task of tasks) {
-      if (!task.enabled || !intervalMap[task.schedule]) continue;
+    const dueTasks = tasks.filter((task) => {
+      if (!task.enabled || !intervalMap[task.schedule]) return false;
       const last = task.lastRunAt ? new Date(task.lastRunAt).getTime() : 0;
-      if (now - last >= intervalMap[task.schedule] - 5 * 60 * 1000) {
-        ctx.waitUntil(runBackupTask(env, task));
-      }
+      return now - last >= intervalMap[task.schedule] - 5 * 60 * 1000;
+    });
+    if (dueTasks.length > 0) {
+      ctx.waitUntil(
+        (async () => {
+          for (const task of dueTasks) {
+            await runBackupTask(env, task);
+          }
+        })()
+      );
     }
   },
 
@@ -439,17 +504,26 @@ export default {
       if (!env.GITHUB_CLIENT_ID) {
         return json({ error: '未配置 GITHUB_CLIENT_ID' }, 400);
       }
+      const state = crypto.randomUUID();
       const redirectUri = `${url.origin}/api/auth/callback/github`;
       const ghUrl = `https://github.com/login/oauth/authorize?client_id=${encodeURIComponent(
         env.GITHUB_CLIENT_ID
-      )}&redirect_uri=${encodeURIComponent(redirectUri)}&scope=read:user&prompt=select_account`;
-      return Response.redirect(ghUrl, 302);
+      )}&redirect_uri=${encodeURIComponent(redirectUri)}&scope=read:user&state=${encodeURIComponent(
+        state
+      )}&prompt=select_account`;
+      return redirectWithCookies(ghUrl, [oauthStateCookie(state, url)]);
     }
 
     if (pathname === '/api/auth/callback/github' && method === 'GET') {
       const code = url.searchParams.get('code');
+      const state = url.searchParams.get('state');
+      const expectedState = getCookieValue(request, 'navgo_oauth_state');
+      const clearCookie = oauthStateCookie('', url, 0);
+      if (!state || !expectedState || state !== expectedState) {
+        return redirectWithCookies(`${url.origin}/#auth_error=github_state`, [clearCookie]);
+      }
       if (!code || !env.GITHUB_CLIENT_ID || !env.GITHUB_CLIENT_SECRET) {
-        return Response.redirect(`${url.origin}/#auth_error=github_failed`, 302);
+        return redirectWithCookies(`${url.origin}/#auth_error=github_failed`, [clearCookie]);
       }
       const tokenRes = await fetch('https://github.com/login/oauth/access_token', {
         method: 'POST',
@@ -465,7 +539,7 @@ export default {
       });
       const tokenData = await tokenRes.json();
       if (!tokenData.access_token) {
-        return Response.redirect(`${url.origin}/#auth_error=github_token`, 302);
+        return redirectWithCookies(`${url.origin}/#auth_error=github_token`, [clearCookie]);
       }
       const userRes = await fetch('https://api.github.com/user', {
         headers: {
@@ -482,26 +556,37 @@ export default {
       };
       await upsertUserIndex(env, userObj);
       const jwt = await signUserToken(userObj, env);
-      return Response.redirect(`${url.origin}/#auth_token=${encodeURIComponent(jwt)}`, 302);
+      return redirectWithCookies(`${url.origin}/#auth_token=${encodeURIComponent(jwt)}`, [
+        clearCookie,
+      ]);
     }
 
     if (pathname === '/api/auth/google' && method === 'GET') {
       if (!env.GOOGLE_CLIENT_ID) {
         return json({ error: '未配置 GOOGLE_CLIENT_ID' }, 400);
       }
+      const state = crypto.randomUUID();
       const redirectUri = `${url.origin}/api/auth/callback/google`;
       const gUrl = `https://accounts.google.com/o/oauth2/v2/auth?client_id=${encodeURIComponent(
         env.GOOGLE_CLIENT_ID
       )}&redirect_uri=${encodeURIComponent(
         redirectUri
-      )}&response_type=code&scope=${encodeURIComponent('openid profile email')}&prompt=select_account`;
-      return Response.redirect(gUrl, 302);
+      )}&response_type=code&scope=${encodeURIComponent('openid profile email')}&state=${encodeURIComponent(
+        state
+      )}&prompt=select_account`;
+      return redirectWithCookies(gUrl, [oauthStateCookie(state, url)]);
     }
 
     if (pathname === '/api/auth/callback/google' && method === 'GET') {
       const code = url.searchParams.get('code');
+      const state = url.searchParams.get('state');
+      const expectedState = getCookieValue(request, 'navgo_oauth_state');
+      const clearCookie = oauthStateCookie('', url, 0);
+      if (!state || !expectedState || state !== expectedState) {
+        return redirectWithCookies(`${url.origin}/#auth_error=google_state`, [clearCookie]);
+      }
       if (!code || !env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET) {
-        return Response.redirect(`${url.origin}/#auth_error=google_failed`, 302);
+        return redirectWithCookies(`${url.origin}/#auth_error=google_failed`, [clearCookie]);
       }
       const redirectUri = `${url.origin}/api/auth/callback/google`;
       const tokenRes = await fetch('https://oauth2.googleapis.com/token', {
@@ -517,7 +602,7 @@ export default {
       });
       const tokenData = await tokenRes.json();
       if (!tokenData.access_token) {
-        return Response.redirect(`${url.origin}/#auth_error=google_token`, 302);
+        return redirectWithCookies(`${url.origin}/#auth_error=google_token`, [clearCookie]);
       }
       const userRes = await fetch('https://www.googleapis.com/oauth2/v2/userinfo', {
         headers: { Authorization: `Bearer ${tokenData.access_token}` },
@@ -531,7 +616,9 @@ export default {
       };
       await upsertUserIndex(env, userObj);
       const jwt = await signUserToken(userObj, env);
-      return Response.redirect(`${url.origin}/#auth_token=${encodeURIComponent(jwt)}`, 302);
+      return redirectWithCookies(`${url.origin}/#auth_token=${encodeURIComponent(jwt)}`, [
+        clearCookie,
+      ]);
     }
 
     // 演示登录（未配置 OAuth 时兜底）
@@ -565,7 +652,7 @@ export default {
       await upsertUserIndex(env, user);
       const body = await request.json().catch(() => null);
       const payload = {
-        quickIds: Array.isArray(body?.quickIds) ? body.quickIds : null,
+        quickIds: Array.isArray(body?.quickIds) ? body.quickIds : [],
         favorites: Array.isArray(body?.favorites) ? body.favorites : [],
         customSites: Array.isArray(body?.customSites) ? body.customSites : [],
         customCategories: Array.isArray(body?.customCategories) ? body.customCategories : [],
@@ -584,6 +671,9 @@ export default {
       }
       if (!body?.name || !body?.url) {
         return json({ error: '请填写网站名称和地址' }, 400);
+      }
+      if (!isValidHttpUrl(body.url)) {
+        return json({ error: '请输入有效的 http/https 网址' }, 400);
       }
       const list = await readStore(env, 'recommendations', []);
       const item = {
@@ -808,6 +898,9 @@ export default {
           if (!nextName || nextName === '全部') {
             return json({ error: '分类名称无效' }, 400);
           }
+          if (categories.some((c) => c.id !== catId && c.name === nextName)) {
+            return json({ error: '分类名称已存在' }, 400);
+          }
           const next = categories.map((c) =>
             c.id === catId
               ? {
@@ -835,6 +928,15 @@ export default {
             .filter((c) => c.id !== catId)
             .map((c, idx) => ({ ...c, order: idx }));
           await writeStore(env, 'categories', next);
+          const fallbackCat = next[0]?.name || '工具';
+          const sites = await getSites(env);
+          if (sites.some((s) => s.category === target.name)) {
+            await writeStore(
+              env,
+              'sites',
+              sites.map((s) => (s.category === target.name ? { ...s, category: fallbackCat } : s))
+            );
+          }
           return json({ ok: true });
         }
       }
@@ -917,6 +1019,14 @@ export default {
         if (method === 'DELETE') {
           const next = sites.filter((s) => s.id !== targetId);
           await writeStore(env, 'sites', next);
+          const quickIds = await getDefaultQuickIds(env);
+          if (quickIds.includes(targetId)) {
+            await writeStore(
+              env,
+              'defaultQuickIds',
+              quickIds.filter((id) => id !== targetId)
+            );
+          }
           return json({ ok: true });
         }
       }
@@ -1076,8 +1186,16 @@ export default {
         const task = tasks.find((t) => t.id === rec.taskId);
         if (!task) return json({ error: '关联的备份任务配置不存在' }, 404);
 
-        const rawJson = await s3GetObject(task, rec.objectKey);
-        const snap = JSON.parse(rawJson);
+        let snap;
+        try {
+          const rawJson = await s3GetObject(task, rec.objectKey);
+          snap = JSON.parse(rawJson);
+        } catch (err) {
+          return json({ error: `读取或解析备份文件失败: ${err?.message || '未知错误'}` }, 502);
+        }
+        if (!snap || typeof snap !== 'object') {
+          return json({ error: '备份文件格式无效' }, 400);
+        }
 
         const writes = [];
         if (Array.isArray(snap.sites)) writes.push(writeStore(env, 'sites', snap.sites));

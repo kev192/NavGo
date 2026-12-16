@@ -18,9 +18,14 @@ function loadTurnstileScript() {
   return scriptPromise;
 }
 
-export default function TurnstileWidget({ siteKey, onVerify }) {
+export default function TurnstileWidget({ siteKey, onVerify, resetKey = 0 }) {
   const containerRef = useRef(null);
   const widgetIdRef = useRef(null);
+  const onVerifyRef = useRef(onVerify);
+
+  useEffect(() => {
+    onVerifyRef.current = onVerify;
+  }, [onVerify]);
 
   useEffect(() => {
     if (!siteKey) return;
@@ -31,9 +36,9 @@ export default function TurnstileWidget({ siteKey, onVerify }) {
       widgetIdRef.current = window.turnstile.render(containerRef.current, {
         sitekey: siteKey,
         theme: isDark ? 'dark' : 'light',
-        callback: (token) => onVerify(token),
-        'expired-callback': () => onVerify(''),
-        'error-callback': () => onVerify(''),
+        callback: (token) => onVerifyRef.current?.(token),
+        'expired-callback': () => onVerifyRef.current?.(''),
+        'error-callback': () => onVerifyRef.current?.(''),
       });
     });
 
@@ -43,9 +48,18 @@ export default function TurnstileWidget({ siteKey, onVerify }) {
         try {
           window.turnstile.remove(widgetIdRef.current);
         } catch {}
+        widgetIdRef.current = null;
       }
     };
   }, [siteKey]);
+
+  useEffect(() => {
+    if (resetKey > 0 && widgetIdRef.current !== null && window.turnstile) {
+      try {
+        window.turnstile.reset(widgetIdRef.current);
+      } catch {}
+    }
+  }, [resetKey]);
 
   if (!siteKey) return null;
 

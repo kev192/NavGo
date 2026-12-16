@@ -497,6 +497,7 @@ export default function AdminPage({
   const [username, setUsername] = useState('admin');
   const [password, setPassword] = useState('');
   const [turnstileToken, setTurnstileToken] = useState('');
+  const [turnstileResetKey, setTurnstileResetKey] = useState(0);
   const [loading, setLoading] = useState(false);
 
   const [tab, setTab] = useState('sites'); // 'sites' | 'categories' | 'defaultQuick' | 'users' | 'recommendations' | 'siteConfig' | 'account'
@@ -585,10 +586,13 @@ export default function AdminPage({
   };
 
   useEffect(() => {
-    if (token) {
+    if (!token) return;
+    const timer = setTimeout(() => {
       fetchOverview(token);
       fetchBackupData(token);
-    }
+    }, 0);
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [token]);
 
   const handleLogin = async (e) => {
@@ -607,12 +611,17 @@ export default function AdminPage({
       const data = await res.json();
       if (!res.ok) {
         showToast(data.error || '管理员账号或密码错误');
+        setTurnstileToken('');
+        setTurnstileResetKey((k) => k + 1);
         return;
       }
       setPassword('');
+      setTurnstileToken('');
       onLoginSuccess(data.token, data.username);
     } catch {
       showToast('无法连接 Worker 后端，请使用 npm run cf:dev 启动');
+      setTurnstileToken('');
+      setTurnstileResetKey((k) => k + 1);
     } finally {
       setLoading(false);
     }
@@ -1037,7 +1046,11 @@ export default function AdminPage({
                 required
               />
             </div>
-            <TurnstileWidget siteKey={turnstileSiteKey} onVerify={setTurnstileToken} />
+            <TurnstileWidget
+              siteKey={turnstileSiteKey}
+              onVerify={setTurnstileToken}
+              resetKey={turnstileResetKey}
+            />
             <button
               type="submit"
               className="primary-btn"

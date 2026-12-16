@@ -35,9 +35,16 @@ function toAmzDates(date = new Date()) {
   };
 }
 
+function encodeS3Segment(seg) {
+  return encodeURIComponent(seg).replace(
+    /[!'()*]/g,
+    (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`
+  );
+}
+
 function encodeS3Path(bucket, key) {
   const parts = [bucket, ...key.split('/').filter(Boolean)];
-  return '/' + parts.map((p) => encodeURIComponent(p)).join('/');
+  return '/' + parts.map(encodeS3Segment).join('/');
 }
 
 async function s3Request(cfg, method, key, bodyText = '') {
