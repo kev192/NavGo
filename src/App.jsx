@@ -213,6 +213,7 @@ export default function App() {
   const [draggedFavId, setDraggedFavId] = useState(null);
   const [replacingQuickId, setReplacingQuickId] = useState(null);
   const [editingFavoriteSite, setEditingFavoriteSite] = useState(null);
+  const [favContextMenu, setFavContextMenu] = useState(null);
   const [unstarTarget, setUnstarTarget] = useState(null);
 
   // 分类与筛选状态
@@ -223,6 +224,23 @@ export default function App() {
 
   const [pendingCloudData, setPendingCloudData] = useState(null);
   const syncReadyRef = useRef(false);
+
+  // 关闭收藏卡片右键菜单
+  useEffect(() => {
+    if (!favContextMenu) return;
+    const close = () => setFavContextMenu(null);
+    const onKey = (e) => {
+      if (e.key === 'Escape') close();
+    };
+    window.addEventListener('click', close);
+    window.addEventListener('scroll', close, true);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('click', close);
+      window.removeEventListener('scroll', close, true);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [favContextMenu]);
 
   // 管理员登录态（独立于普通用户，仅用于 /admin）
   const [adminToken, setAdminToken] = useState(() => sessionStorage.getItem(ADMIN_TOKEN_KEY) || '');
@@ -1619,8 +1637,9 @@ export default function App() {
                             onContextMenu={(e) => {
                               if (view === 'favorites') {
                                 e.preventDefault();
-                                setEditingFavoriteSite(site);
-                                setModal('editFavorite');
+                                const x = Math.min(e.clientX, window.innerWidth - 176);
+                                const y = Math.min(e.clientY, window.innerHeight - 64);
+                                setFavContextMenu({ x, y, site });
                               }
                             }}
                             style={
@@ -1847,6 +1866,60 @@ export default function App() {
 
       {(modal === 'dmca' || modal === 'privacy' || modal === 'sponsor') && (
         <InfoModal type={modal} onClose={() => setModal(null)} />
+      )}
+
+      {favContextMenu && (
+        <div
+          role="menu"
+          onClick={(e) => e.stopPropagation()}
+          onContextMenu={(e) => e.preventDefault()}
+          style={{
+            position: 'fixed',
+            left: favContextMenu.x,
+            top: favContextMenu.y,
+            zIndex: 1200,
+            minWidth: 160,
+            padding: 6,
+            borderRadius: 12,
+            background: 'var(--card)',
+            border: '1px solid var(--edge)',
+            boxShadow: '0 12px 32px rgba(15, 23, 42, 0.16)',
+            backdropFilter: 'blur(12px)',
+          }}
+        >
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              const target = favContextMenu.site;
+              setFavContextMenu(null);
+              setEditingFavoriteSite(target);
+              setModal('editFavorite');
+            }}
+            style={{
+              width: '100%',
+              display: 'flex',
+              alignItems: 'center',
+              gap: 8,
+              padding: '8px 10px',
+              borderRadius: 8,
+              fontSize: 13.5,
+              fontWeight: 500,
+              color: 'var(--ink)',
+              textAlign: 'left',
+              cursor: 'pointer',
+            }}
+            onMouseEnter={(e) => {
+              e.currentTarget.style.background = 'var(--soft)';
+            }}
+            onMouseLeave={(e) => {
+              e.currentTarget.style.background = 'transparent';
+            }}
+          >
+            <Pencil size={14} />
+            <span>编辑卡片信息</span>
+          </button>
+        </div>
       )}
 
       {/* Toast */}
