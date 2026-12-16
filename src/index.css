@@ -1015,13 +1015,16 @@ article.card .card-info small {
   z-index: 15;
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 8px;
-  overflow-x: auto;
-  scrollbar-width: none;
   padding: 6px 0 10px;
   margin-bottom: 10px;
   backdrop-filter: blur(10px);
   -webkit-backdrop-filter: blur(10px);
+}
+
+.tags:not(.expanded) .tag-extra {
+  display: none;
 }
 
 .tags::-webkit-scrollbar {
@@ -1495,7 +1498,17 @@ footer.footer a:hover {
 
   .tags {
     position: static;
+    flex-wrap: nowrap;
+    overflow-x: auto;
     backdrop-filter: none;
+  }
+
+  .tags:not(.expanded) .tag-extra {
+    display: inline-block;
+  }
+
+  .tags-toggle-btn {
+    display: none;
   }
 
   .feedback {
@@ -1506,7 +1519,7 @@ footer.footer a:hover {
   }
 
   footer.footer {
-    padding: 36px 20px 90px;
+    padding: 58px 20px 96px;
   }
 }
 

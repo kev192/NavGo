@@ -337,6 +337,14 @@ async function runBackupTask(env, task) {
   return record;
 }
 
+function escapeHtml(str) {
+  return String(str || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
 export default {
   async scheduled(event, env, ctx) {
     const tasks = await readStore(env, 'backupTasks', []);
@@ -360,7 +368,22 @@ export default {
     const { pathname } = url;
 
     if (!pathname.startsWith('/api/')) {
-      return env.ASSETS.fetch(request);
+      const assetRes = await env.ASSETS.fetch(request);
+      const ct = assetRes.headers.get('content-type') || '';
+      if (ct.includes('text/html')) {
+        const siteConfig = await getSiteConfig(env);
+        let html = await assetRes.text();
+        html = html.replace(
+          /<title>[\s\S]*?<\/title>/i,
+          `<title>${escapeHtml(siteConfig.siteTitle)}</title>`
+        );
+        const injectScript = `<script>window.__NAVI_SITE_CONFIG__=${JSON.stringify(siteConfig).replace(/</g, '\\u003c')};</script>`;
+        html = html.replace('</head>', `  ${injectScript}\n  </head>`);
+        const headers = new Headers(assetRes.headers);
+        headers.set('Cache-Control', 'no-store');
+        return new Response(html, { status: assetRes.status, headers });
+      }
+      return assetRes;
     }
 
     const method = request.method.toUpperCase();

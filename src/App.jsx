@@ -110,11 +110,17 @@ export default function App() {
   const [serverCategories, setServerCategories] = useState(() =>
     CATEGORIES.filter((c) => c !== '全部')
   );
-  const [siteConfig, setSiteConfig] = useState({
-    siteName: 'NavGo',
-    siteTitle: 'NavGo · 你的浏览器起始页',
+  const [siteConfig, setSiteConfig] = useState(() => {
+    if (typeof window !== 'undefined' && window.__NAVI_SITE_CONFIG__) {
+      return window.__NAVI_SITE_CONFIG__;
+    }
+    return readStorage('navi_site_config', {
+      siteName: 'NavGo',
+      siteTitle: 'NavGo · 你的浏览器起始页',
+    });
   });
   const [turnstileSiteKey, setTurnstileSiteKey] = useState('');
+  const [tagsExpanded, setTagsExpanded] = useState(false);
 
   // 主题与偏好设置
   const [themeMode, setThemeMode] = useState(() => localStorage.getItem('navi_theme') || 'light');
@@ -219,10 +225,12 @@ export default function App() {
           setServerCategories(data.categories.map((c) => c.name));
         }
         if (data.siteConfig) {
-          setSiteConfig({
+          const nextCfg = {
             siteName: data.siteConfig.siteName || 'NavGo',
             siteTitle: data.siteConfig.siteTitle || 'NavGo · 你的浏览器起始页',
-          });
+          };
+          setSiteConfig(nextCfg);
+          localStorage.setItem('navi_site_config', JSON.stringify(nextCfg));
         }
         if (typeof data.turnstileSiteKey === 'string') {
           setTurnstileSiteKey(data.turnstileSiteKey);
@@ -968,7 +976,10 @@ export default function App() {
           <AdminPage
             token={adminToken}
             turnstileSiteKey={turnstileSiteKey}
-            onSiteConfigChange={setSiteConfig}
+            onSiteConfigChange={(cfg) => {
+              setSiteConfig(cfg);
+              localStorage.setItem('navi_site_config', JSON.stringify(cfg));
+            }}
             onLoginSuccess={(tk) => {
               sessionStorage.setItem(ADMIN_TOKEN_KEY, tk);
               setAdminToken(tk);
@@ -1314,6 +1325,7 @@ export default function App() {
                       onClick={() => {
                         setBrowseCategory(cat);
                         setBrowseTag('');
+                        setTagsExpanded(false);
                       }}
                     >
                       {cat}
@@ -1323,17 +1335,27 @@ export default function App() {
 
                 <div className="browse-main">
                   {availableTags.length > 0 && (
-                    <div className="tags">
-                      {availableTags.map((tag) => (
+                    <div className={`tags${tagsExpanded ? ' expanded' : ''}`}>
+                      {availableTags.map((tag, idx) => (
                         <button
                           key={tag}
                           type="button"
-                          className={browseTag === tag ? 'on' : ''}
+                          className={`${browseTag === tag ? 'on' : ''}${idx >= 12 ? ' tag-extra' : ''}`.trim()}
                           onClick={() => setBrowseTag((prev) => (prev === tag ? '' : tag))}
                         >
                           # {tag}
                         </button>
                       ))}
+                      {availableTags.length > 12 && (
+                        <button
+                          type="button"
+                          className="tags-toggle-btn"
+                          style={{ color: 'var(--blue)', fontWeight: 500 }}
+                          onClick={() => setTagsExpanded((v) => !v)}
+                        >
+                          {tagsExpanded ? '收起标签' : `展开全部 (${availableTags.length})`}
+                        </button>
+                      )}
                     </div>
                   )}
 
