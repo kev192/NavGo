@@ -693,13 +693,33 @@ export default function App() {
     return list.slice(0, 8);
   }, [homeCategory, serverSites]);
 
+  // 我的收藏页面站点（支持未登录本地 + 登录后云端，全部分类按分类顺序依次排列）
+  const orderedFavoriteSites = useMemo(() => {
+    const ordered = [];
+    const usedIds = new Set();
+    for (const cat of favoritesCategoryNames) {
+      for (const s of myFavoriteSites) {
+        if (s.category === cat && !usedIds.has(s.id)) {
+          ordered.push(s);
+          usedIds.add(s.id);
+        }
+      }
+    }
+    for (const s of myFavoriteSites) {
+      if (!usedIds.has(s.id)) {
+        ordered.push(s);
+      }
+    }
+    return ordered;
+  }, [myFavoriteSites, favoritesCategoryNames]);
+
   // 探索 / 我的收藏 数据源
   const browseSourceSites = useMemo(() => {
     if (view === 'favorites') {
-      return myFavoriteSites;
+      return orderedFavoriteSites;
     }
     return serverSites;
-  }, [view, myFavoriteSites, serverSites]);
+  }, [view, orderedFavoriteSites, serverSites]);
 
   const browseCategorySites = useMemo(() => {
     if (browseCategory === '全部') return browseSourceSites;
@@ -881,6 +901,15 @@ export default function App() {
   // 我的收藏页面卡片拖动排序
   const handleDropFavoriteReorder = (targetId) => {
     if (!draggedFavId || draggedFavId === targetId) return;
+    if (browseCategory === '全部') {
+      const fromSite = myFavoriteSites.find((s) => s.id === draggedFavId);
+      const toSite = myFavoriteSites.find((s) => s.id === targetId);
+      if (fromSite && toSite && fromSite.category !== toSite.category) {
+        setDraggedFavId(null);
+        showToast('全部分类按分类顺序排列，跨分类请使用「管理分类」调整');
+        return;
+      }
+    }
     updateActiveFavoriteIds((prev) => {
       const fromIdx = prev.indexOf(draggedFavId);
       const toIdx = prev.indexOf(targetId);
