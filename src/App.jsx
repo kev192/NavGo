@@ -684,14 +684,32 @@ export default function App() {
     [activeQuickIds, allSites]
   );
 
+  // 前台默认站点也按后台分类顺序排列，确保与后台全部分类保持一致
+  const orderedServerSites = useMemo(() => {
+    const ordered = [];
+    const usedIds = new Set();
+    for (const cat of serverCategories) {
+      for (const s of serverSites) {
+        if (s.category === cat && !usedIds.has(s.id)) {
+          ordered.push(s);
+          usedIds.add(s.id);
+        }
+      }
+    }
+    for (const s of serverSites) {
+      if (!usedIds.has(s.id)) ordered.push(s);
+    }
+    return ordered;
+  }, [serverSites, serverCategories]);
+
   // 精选网站 = 探索的只显示 2 行 8 个版本
   const homeFeaturedSites = useMemo(() => {
     const list =
       homeCategory === '全部'
-        ? serverSites
-        : serverSites.filter((s) => s.category === homeCategory);
+        ? orderedServerSites
+        : orderedServerSites.filter((s) => s.category === homeCategory);
     return list.slice(0, 8);
-  }, [homeCategory, serverSites]);
+  }, [homeCategory, orderedServerSites]);
 
   // 我的收藏页面站点（支持未登录本地 + 登录后云端，全部分类按分类顺序依次排列）
   const orderedFavoriteSites = useMemo(() => {
@@ -718,8 +736,8 @@ export default function App() {
     if (view === 'favorites') {
       return orderedFavoriteSites;
     }
-    return serverSites;
-  }, [view, orderedFavoriteSites, serverSites]);
+    return orderedServerSites;
+  }, [view, orderedFavoriteSites, orderedServerSites]);
 
   const browseCategorySites = useMemo(() => {
     if (browseCategory === '全部') return browseSourceSites;

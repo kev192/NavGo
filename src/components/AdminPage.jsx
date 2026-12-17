@@ -30,6 +30,24 @@ import {
 import SiteIcon from './SiteIcon';
 import TurnstileWidget from './TurnstileWidget';
 
+function orderSitesByCategory(siteList, catList) {
+  const catNames = (catList || []).map((c) => c.name);
+  const ordered = [];
+  const used = new Set();
+  for (const catName of catNames) {
+    for (const s of siteList) {
+      if (s.category === catName && !used.has(s.id)) {
+        ordered.push(s);
+        used.add(s.id);
+      }
+    }
+  }
+  for (const s of siteList) {
+    if (!used.has(s.id)) ordered.push(s);
+  }
+  return ordered;
+}
+
 function AdminSiteModal({ initial, categoryNames, onSave, onClose }) {
   const [name, setName] = useState(initial?.name || '');
   const [url, setUrl] = useState(initial?.url || '');
@@ -661,10 +679,11 @@ export default function AdminPage({
   };
 
   const persistSiteOrder = async (nextSites) => {
-    setSites(nextSites);
+    const normalized = orderSitesByCategory(nextSites, categories);
+    setSites(normalized);
     const res = await authFetch('/api/admin/sites/reorder', {
       method: 'POST',
-      body: JSON.stringify({ orderedIds: nextSites.map((s) => s.id) }),
+      body: JSON.stringify({ orderedIds: normalized.map((s) => s.id) }),
     });
     if (res?.ok) {
       showToast('站点排序已更新（前台精选与探索已同步）');
@@ -672,29 +691,33 @@ export default function AdminPage({
   };
 
   const handleMoveSite = (siteId, action) => {
-    const idx = sites.findIndex((s) => s.id === siteId);
+    const idx = orderedSites.findIndex((s) => s.id === siteId);
     if (idx === -1) return;
-    const next = [...sites];
+    const currentSite = orderedSites[idx];
+    const next = [...orderedSites];
 
     if (action === 'top') {
+      const firstCatIdx = next.findIndex((s) => s.category === currentSite.category);
+      if (firstCatIdx === -1 || firstCatIdx === idx) return;
       const [moved] = next.splice(idx, 1);
-      next.unshift(moved);
+      next.splice(firstCatIdx, 0, moved);
       persistSiteOrder(next);
       return;
     }
 
     const delta = action === 'up' ? -1 : 1;
     let targetIdx = idx + delta;
-    if (catFilter !== '全部') {
-      while (
-        targetIdx >= 0 &&
-        targetIdx < next.length &&
-        next[targetIdx].category !== catFilter
-      ) {
-        targetIdx += delta;
-      }
+    while (
+      targetIdx >= 0 &&
+      targetIdx < next.length &&
+      next[targetIdx].category !== currentSite.category
+    ) {
+      targetIdx += delta;
     }
-    if (targetIdx < 0 || targetIdx >= next.length) return;
+    if (targetIdx < 0 || targetIdx >= next.length) {
+      showToast('全部分类按分类顺序排列，跨分类请调整分类顺序');
+      return;
+    }
     const [moved] = next.splice(idx, 1);
     next.splice(targetIdx, 0, moved);
     persistSiteOrder(next);
@@ -702,10 +725,15 @@ export default function AdminPage({
 
   const handleDropSite = (targetId) => {
     if (!dragSiteId || dragSiteId === targetId) return;
-    const fromIdx = sites.findIndex((s) => s.id === dragSiteId);
-    const toIdx = sites.findIndex((s) => s.id === targetId);
+    const fromIdx = orderedSites.findIndex((s) => s.id === dragSiteId);
+    const toIdx = orderedSites.findIndex((s) => s.id === targetId);
     if (fromIdx === -1 || toIdx === -1) return;
-    const next = [...sites];
+    if (orderedSites[fromIdx].category !== orderedSites[toIdx].category) {
+      setDragSiteId(null);
+      showToast('全部分类按分类顺序排列，跨分类请调整分类顺序');
+      return;
+    }
+    const next = [...orderedSites];
     const [moved] = next.splice(fromIdx, 1);
     next.splice(toIdx, 0, moved);
     setDragSiteId(null);
@@ -992,11 +1020,12 @@ export default function AdminPage({
   };
 
   const categoryNames = categories.map((c) => c.name);
+  const orderedSites = orderSitesByCategory(sites, categories);
   const defaultQuickSites = defaultQuickIds
-    .map((id) => sites.find((s) => s.id === id))
+    .map((id) => orderedSites.find((s) => s.id === id))
     .filter(Boolean);
 
-  const filteredSites = sites.filter((s) => {
+  const filteredSites = orderedSites.filter((s) => {
     if (catFilter !== '全部' && s.category !== catFilter) return false;
     if (search.trim()) {
       const q = search.trim().toLowerCase();

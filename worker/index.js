@@ -112,6 +112,24 @@ async function getCategories(env) {
   return DEFAULT_CATEGORIES;
 }
 
+function orderSitesByCategory(siteList, catList) {
+  const catNames = (catList || []).map((c) => c.name);
+  const ordered = [];
+  const used = new Set();
+  for (const catName of catNames) {
+    for (const s of siteList) {
+      if (s.category === catName && !used.has(s.id)) {
+        ordered.push(s);
+        used.add(s.id);
+      }
+    }
+  }
+  for (const s of siteList) {
+    if (!used.has(s.id)) ordered.push(s);
+  }
+  return ordered;
+}
+
 async function getSites(env) {
   const stored = await readStore(env, 'sites', null);
   if (Array.isArray(stored) && stored.length > 0) {
@@ -920,7 +938,10 @@ export default {
           reordered.push({ ...rest, order: reordered.length });
         }
         await writeStore(env, 'categories', reordered);
-        return json({ ok: true, categories: reordered });
+        const currentSites = await getSites(env);
+        const nextSites = orderSitesByCategory(currentSites, reordered);
+        await writeStore(env, 'sites', nextSites);
+        return json({ ok: true, categories: reordered, sites: nextSites });
       }
 
       if (pathname === '/api/admin/categories' && method === 'POST') {
@@ -1016,8 +1037,10 @@ export default {
         for (const rest of map.values()) {
           reordered.push(rest);
         }
-        await writeStore(env, 'sites', reordered);
-        return json({ ok: true, sites: reordered });
+        const categories = await getCategories(env);
+        const normalized = orderSitesByCategory(reordered, categories);
+        await writeStore(env, 'sites', normalized);
+        return json({ ok: true, sites: normalized });
       }
 
       if (pathname === '/api/admin/sites' && method === 'POST') {
@@ -1040,7 +1063,8 @@ export default {
                 .filter(Boolean),
           icon: { type: 'favicon' },
         };
-        const next = [newSite, ...sites];
+        const categories = await getCategories(env);
+        const next = orderSitesByCategory([newSite, ...sites], categories);
         await writeStore(env, 'sites', next);
         return json({ ok: true, site: newSite }, 201);
       }
@@ -1071,7 +1095,9 @@ export default {
                 }
               : s
           );
-          await writeStore(env, 'sites', next);
+          const categories = await getCategories(env);
+          const orderedNext = orderSitesByCategory(next, categories);
+          await writeStore(env, 'sites', orderedNext);
           return json({ ok: true });
         }
 
