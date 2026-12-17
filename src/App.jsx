@@ -1490,11 +1490,11 @@ export default function App() {
               </div>
             </section>
 
-            {/* 精选网站（= 探索的前 8 个版本） */}
+            {/* 精选站点（= 探索的前 8 个版本） */}
             <section className="directory">
               <div className="row">
-                <h2>精选网站</h2>
-                <div className="chips" role="tablist" aria-label="精选网站分类">
+                <h2>精选站点</h2>
+                <div className="chips" role="tablist" aria-label="精选站点分类">
                   {presetCategories.map((cat) => (
                     <button
                       key={cat}
@@ -1579,7 +1579,7 @@ export default function App() {
 
             <div className="browse">
               <div className="browse-head">
-                <h2>{view === 'explore' ? '网站分类' : '我的分类'}</h2>
+                <h2>{view === 'explore' ? '站点分类' : '我的分类'}</h2>
                 {view === 'explore' ? (
                   <button
                     type="button"

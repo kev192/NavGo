@@ -3,11 +3,38 @@ import { useEffect, useState } from 'react';
 const FAVICON_CACHE_KEY = 'navgo_favicon_cache_v1';
 const FAVICON_CACHE_TTL = 7 * 24 * 3600 * 1000;
 const FAVICON_FAIL_TTL = 3600 * 1000;
-const FAVICON_MAX_ENTRIES = 160;
-const FAVICON_MAX_BYTES = 32 * 1024;
+const FAVICON_MAX_ENTRIES = 320;
+const FAVICON_COMPRESS_THRESHOLD = 12 * 1024;
+const FAVICON_MAX_RAW_BYTES = 128 * 1024;
+const MAX_CONCURRENT_FETCHES = 8;
 
 let faviconCache = null;
 const inFlightFavicons = new Map();
+let activeFetches = 0;
+const fetchQueue = [];
+
+function runWithConcurrency(fn) {
+  return new Promise((resolve, reject) => {
+    const start = () => {
+      activeFetches += 1;
+      Promise.resolve()
+        .then(fn)
+        .then(resolve, reject)
+        .finally(() => {
+          activeFetches -= 1;
+          if (fetchQueue.length > 0) {
+            const next = fetchQueue.shift();
+            next();
+          }
+        });
+    };
+    if (activeFetches < MAX_CONCURRENT_FETCHES) {
+      start();
+    } else {
+      fetchQueue.push(start);
+    }
+  });
+}
 
 function loadFaviconCache() {
   if (faviconCache) return faviconCache;
@@ -34,7 +61,13 @@ function saveFaviconCache() {
     }
     localStorage.setItem(FAVICON_CACHE_KEY, JSON.stringify(faviconCache));
   } catch {
-    // 忽略存储配额限制
+    // 若超出配额则淘汰最旧一半条目再重试
+    try {
+      const entries = Object.entries(faviconCache);
+      entries.sort((a, b) => (b[1]?.ts || b[1]?.failAt || 0) - (a[1]?.ts || a[1]?.failAt || 0));
+      faviconCache = Object.fromEntries(entries.slice(0, Math.floor(entries.length / 2)));
+      localStorage.setItem(FAVICON_CACHE_KEY, JSON.stringify(faviconCache));
+    } catch {}
   }
 }
 
@@ -47,13 +80,40 @@ function blobToDataUrl(blob) {
   });
 }
 
+async function compressBlobToIconDataUrl(blob) {
+  try {
+    const objUrl = URL.createObjectURL(blob);
+    try {
+      const img = await new Promise((resolve, reject) => {
+        const el = new Image();
+        el.onload = () => resolve(el);
+        el.onerror = reject;
+        el.src = objUrl;
+      });
+      const size = 64;
+      const canvas = document.createElement('canvas');
+      canvas.width = size;
+      canvas.height = size;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return '';
+      ctx.clearRect(0, 0, size, size);
+      ctx.drawImage(img, 0, 0, size, size);
+      return canvas.toDataURL('image/png');
+    } finally {
+      URL.revokeObjectURL(objUrl);
+    }
+  } catch {
+    return '';
+  }
+}
+
 function fetchAndCacheFavicon(domain) {
   if (!domain) return Promise.resolve({ ok: false });
   if (inFlightFavicons.has(domain)) {
     return inFlightFavicons.get(domain);
   }
   const apiUrl = `/api/favicon?domain=${encodeURIComponent(domain)}`;
-  const task = (async () => {
+  const task = runWithConcurrency(async () => {
     try {
       const res = await fetch(apiUrl);
       if (!res.ok) {
@@ -67,21 +127,30 @@ function fetchAndCacheFavicon(domain) {
         saveFaviconCache();
         return { ok: false };
       }
-      if (blob.size <= FAVICON_MAX_BYTES) {
-        const dataUrl = await blobToDataUrl(blob);
-        if (dataUrl.startsWith('data:')) {
-          loadFaviconCache()[domain] = { dataUrl, ts: Date.now() };
-          saveFaviconCache();
-          return { ok: true, src: dataUrl };
-        }
+
+      let dataUrl = '';
+      if (blob.size > FAVICON_COMPRESS_THRESHOLD && blob.type !== 'image/svg+xml') {
+        dataUrl = await compressBlobToIconDataUrl(blob);
       }
+      if (!dataUrl && blob.size <= FAVICON_MAX_RAW_BYTES) {
+        dataUrl = await blobToDataUrl(blob);
+      }
+
+      if (dataUrl && dataUrl.startsWith('data:')) {
+        loadFaviconCache()[domain] = { dataUrl, ts: Date.now() };
+        saveFaviconCache();
+        return { ok: true, src: dataUrl };
+      }
+
+      // 极端情况无法转 DataURL 时也在内存缓存 apiUrl，避免切换页面重复请求
+      loadFaviconCache()[domain] = { dataUrl: apiUrl, ts: Date.now() };
       return { ok: true, src: apiUrl };
     } catch {
       return { ok: false };
     } finally {
       inFlightFavicons.delete(domain);
     }
-  })();
+  });
 
   inFlightFavicons.set(domain, task);
   return task;
