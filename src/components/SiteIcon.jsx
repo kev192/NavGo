@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 const FAVICON_CACHE_KEY = 'navgo_favicon_cache_v1';
 const FAVICON_CACHE_TTL = 7 * 24 * 3600 * 1000;
 const FAVICON_FAIL_TTL = 3600 * 1000;
-const FAVICON_MAX_ENTRIES = 320;
+const FAVICON_MAX_ENTRIES = 600;
 const FAVICON_COMPRESS_THRESHOLD = 12 * 1024;
 const FAVICON_MAX_RAW_BYTES = 128 * 1024;
 const MAX_CONCURRENT_FETCHES = 8;
