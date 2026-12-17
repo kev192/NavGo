@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import { ArrowDown, ArrowUp, Pencil, Search, Trash2, X } from 'lucide-react';
 import { CATEGORIES } from '../data/sites';
 import SiteIcon from './SiteIcon';
+import BrandMark from './BrandMark';
 import TurnstileWidget from './TurnstileWidget';
 
 function ModalShell({ title, onClose, children }) {
@@ -490,7 +491,7 @@ export function UserLoginModal({ siteName = 'NavGo', onDemoLogin, onClose, showT
         </button>
 
         <div className="login-hero">
-          <img src="/navgo-icon.png" alt={siteName} />
+          <BrandMark alt={siteName} />
           <h3>登录 {siteName}</h3>
           <p>收藏随你走，在每台设备接着用</p>
         </div>

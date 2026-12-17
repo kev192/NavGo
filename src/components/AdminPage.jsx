@@ -29,6 +29,7 @@ import {
 } from 'lucide-react';
 import SiteIcon from './SiteIcon';
 import TurnstileWidget from './TurnstileWidget';
+import BrandMark from './BrandMark';
 
 function orderSitesByCategory(siteList, catList) {
   const catNames = (catList || []).map((c) => c.name);
@@ -1113,11 +1114,7 @@ export default function AdminPage({
     <div className="admin-wrap">
       <div className="admin-top">
         <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-          <img
-            src="/navgo-icon.png"
-            alt="NavGo"
-            style={{ width: 38, height: 38, borderRadius: 10 }}
-          />
+          <BrandMark alt="NavGo" size={38} />
           <div>
             <h1 style={{ margin: 0, fontSize: 24, fontWeight: 650 }}>NavGo 管理控制台</h1>
             <p style={{ margin: '2px 0 0', fontSize: 12.5, color: 'var(--sub)' }}>

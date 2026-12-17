@@ -43,7 +43,7 @@ import {
   UserLoginModal,
 } from './components/Modals';
 import AdminPage from './components/AdminPage';
-import navgoIconUrl from './assets/navgo-icon-96.png?inline';
+import BrandMark from './components/BrandMark';
 
 function readStorage(key, fallback) {
   try {
@@ -1172,12 +1172,7 @@ export default function App() {
               switchView('home');
             }}
           >
-            <img
-              src={navgoIconUrl}
-              alt={siteConfig.siteName}
-              decoding="sync"
-              style={{ borderRadius: 10 }}
-            />
+            <BrandMark alt={siteConfig.siteName} />
             <span>{siteConfig.siteName}</span>
           </a>
 
