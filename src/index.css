@@ -136,11 +136,10 @@ header.topbar {
   user-select: none;
 }
 
-.brand img,
 .brand .brand-mark {
   width: 36px;
   height: 36px;
-  display: block;
+  display: inline-flex;
 }
 
 .brand-mark {
@@ -158,15 +157,15 @@ header.topbar {
   filter: drop-shadow(0 2px 6px rgba(15, 23, 42, 0.12));
 }
 
-.brand-mark-dark {
+.brand-mark .brand-mark-dark {
   display: none;
 }
 
-:root[data-theme='dark'] .brand-mark-light {
+:root[data-theme='dark'] .brand-mark .brand-mark-light {
   display: none;
 }
 
-:root[data-theme='dark'] .brand-mark-dark {
+:root[data-theme='dark'] .brand-mark .brand-mark-dark {
   display: block;
 }
 
@@ -1432,7 +1431,6 @@ footer.footer a:hover {
     gap: 8px;
   }
 
-  .brand img,
   .brand .brand-mark {
     width: 28px;
     height: 28px;
