@@ -497,12 +497,30 @@ export default {
       const domain = String(url.searchParams.get('domain') || '')
         .trim()
         .toLowerCase();
-      if (
-        !domain ||
-        domain.length > 253 ||
-        domain.includes('..') ||
-        !/^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(domain)
-      ) {
+      const rawSrc = String(url.searchParams.get('src') || '').trim();
+      const validDomain =
+        Boolean(domain) &&
+        domain.length <= 253 &&
+        !domain.includes('..') &&
+        /^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(domain);
+
+      let validSrc = '';
+      if (rawSrc && isValidHttpUrl(rawSrc)) {
+        try {
+          const srcHost = new URL(rawSrc).hostname.toLowerCase();
+          if (
+            srcHost &&
+            !srcHost.includes('..') &&
+            /^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(srcHost) &&
+            !/^\d+\.\d+\.\d+\.\d+$/.test(srcHost) &&
+            srcHost !== 'favicon.im'
+          ) {
+            validSrc = rawSrc;
+          }
+        } catch {}
+      }
+
+      if (!validDomain && !validSrc) {
         return new Response(null, { status: 400 });
       }
 
@@ -511,11 +529,15 @@ export default {
       const cached = await cache.match(cacheKey);
       if (cached) return cached;
 
-      const candidates = [
-        `https://www.google.com/s2/favicons?domain=${encodeURIComponent(domain)}&sz=64`,
-        `https://icons.duckduckgo.com/ip3/${encodeURIComponent(domain)}.ico`,
-        `https://${domain}/favicon.ico`,
-      ];
+      const candidates = [];
+      if (validSrc) candidates.push(validSrc);
+      if (validDomain) {
+        candidates.push(
+          `https://www.google.com/s2/favicons?domain=${encodeURIComponent(domain)}&sz=64`,
+          `https://icons.duckduckgo.com/ip3/${encodeURIComponent(domain)}.ico`,
+          `https://${domain}/favicon.ico`
+        );
+      }
 
       for (const target of candidates) {
         try {

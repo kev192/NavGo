@@ -107,23 +107,26 @@ async function compressBlobToIconDataUrl(blob) {
   }
 }
 
-function fetchAndCacheFavicon(domain) {
-  if (!domain) return Promise.resolve({ ok: false });
-  if (inFlightFavicons.has(domain)) {
-    return inFlightFavicons.get(domain);
+function fetchAndCacheFavicon(cacheKey, domain, customSrc = '') {
+  if (!cacheKey) return Promise.resolve({ ok: false });
+  if (inFlightFavicons.has(cacheKey)) {
+    return inFlightFavicons.get(cacheKey);
   }
-  const apiUrl = `/api/favicon?domain=${encodeURIComponent(domain)}`;
+  const params = new URLSearchParams();
+  if (domain) params.set('domain', domain);
+  if (customSrc) params.set('src', customSrc);
+  const apiUrl = `/api/favicon?${params.toString()}`;
   const task = runWithConcurrency(async () => {
     try {
       const res = await fetch(apiUrl);
       if (!res.ok) {
-        loadFaviconCache()[domain] = { failAt: Date.now() };
+        loadFaviconCache()[cacheKey] = { failAt: Date.now() };
         saveFaviconCache();
         return { ok: false };
       }
       const blob = await res.blob();
       if (!blob || blob.size < 16) {
-        loadFaviconCache()[domain] = { failAt: Date.now() };
+        loadFaviconCache()[cacheKey] = { failAt: Date.now() };
         saveFaviconCache();
         return { ok: false };
       }
@@ -137,22 +140,22 @@ function fetchAndCacheFavicon(domain) {
       }
 
       if (dataUrl && dataUrl.startsWith('data:')) {
-        loadFaviconCache()[domain] = { dataUrl, ts: Date.now() };
+        loadFaviconCache()[cacheKey] = { dataUrl, ts: Date.now() };
         saveFaviconCache();
         return { ok: true, src: dataUrl };
       }
 
       // 极端情况无法转 DataURL 时也在内存缓存 apiUrl，避免切换页面重复请求
-      loadFaviconCache()[domain] = { dataUrl: apiUrl, ts: Date.now() };
+      loadFaviconCache()[cacheKey] = { dataUrl: apiUrl, ts: Date.now() };
       return { ok: true, src: apiUrl };
     } catch {
       return { ok: false };
     } finally {
-      inFlightFavicons.delete(domain);
+      inFlightFavicons.delete(cacheKey);
     }
   });
 
-  inFlightFavicons.set(domain, task);
+  inFlightFavicons.set(cacheKey, task);
   return task;
 }
 
@@ -321,14 +324,17 @@ export default function SiteIcon({ site, className = 'logo' }) {
       }
     })();
 
+  const customUrlSrc =
+    icon?.type === 'url' && icon?.src && !icon.src.includes('favicon.im') ? icon.src : '';
+  const cacheKey = customUrlSrc ? `url:${customUrlSrc}` : domain;
+
   const shouldUseFavicon =
     Boolean(icon) &&
     icon.type !== 'img' &&
     !(icon.type === 'svg' && INLINE_SVGS[icon.key]) &&
-    !(icon.type === 'url' && icon.src) &&
-    Boolean(domain);
+    Boolean(cacheKey);
 
-  const initialCacheEntry = shouldUseFavicon ? loadFaviconCache()[domain] : null;
+  const initialCacheEntry = shouldUseFavicon ? loadFaviconCache()[cacheKey] : null;
   const hasCachedDataUrl = Boolean(initialCacheEntry?.dataUrl);
 
   const [imgFailed, setImgFailed] = useState(
@@ -342,8 +348,8 @@ export default function SiteIcon({ site, className = 'logo' }) {
   );
 
   useEffect(() => {
-    if (!shouldUseFavicon || !domain) return;
-    const entry = loadFaviconCache()[domain];
+    if (!shouldUseFavicon || !cacheKey) return;
+    const entry = loadFaviconCache()[cacheKey];
     const now = Date.now();
     if (entry?.dataUrl && now - (entry.ts || 0) < FAVICON_CACHE_TTL) {
       return;
@@ -352,7 +358,7 @@ export default function SiteIcon({ site, className = 'logo' }) {
       return;
     }
     let cancelled = false;
-    fetchAndCacheFavicon(domain).then((res) => {
+    fetchAndCacheFavicon(cacheKey, domain, customUrlSrc).then((res) => {
       if (cancelled) return;
       if (res.ok && res.src) {
         setFaviconSrc(res.src);
@@ -364,7 +370,7 @@ export default function SiteIcon({ site, className = 'logo' }) {
     return () => {
       cancelled = true;
     };
-  }, [shouldUseFavicon, domain]);
+  }, [shouldUseFavicon, cacheKey, domain, customUrlSrc]);
 
   if (!icon) {
     return (
@@ -414,20 +420,7 @@ export default function SiteIcon({ site, className = 'logo' }) {
     );
   }
 
-  if (icon.type === 'url' && icon.src && !imgFailed) {
-    return (
-      <span className={className}>
-        <img
-          src={icon.src}
-          alt={site.name}
-          decoding="sync"
-          onError={() => setImgFailed(true)}
-        />
-      </span>
-    );
-  }
-
-  if (!imgFailed && domain && faviconSrc) {
+  if (!imgFailed && cacheKey && faviconSrc) {
     return (
       <span className={className}>
         <img
@@ -440,7 +433,7 @@ export default function SiteIcon({ site, className = 'logo' }) {
     );
   }
 
-  if (!imgFailed && domain && !faviconSrc) {
+  if (!imgFailed && cacheKey && !faviconSrc) {
     return <span className={className} aria-hidden="true" />;
   }
 
