@@ -1,4 +1,91 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+
+const FAVICON_CACHE_KEY = 'navgo_favicon_cache_v1';
+const FAVICON_CACHE_TTL = 7 * 24 * 3600 * 1000;
+const FAVICON_FAIL_TTL = 3600 * 1000;
+const FAVICON_MAX_ENTRIES = 160;
+const FAVICON_MAX_BYTES = 32 * 1024;
+
+let faviconCache = null;
+const inFlightFavicons = new Map();
+
+function loadFaviconCache() {
+  if (faviconCache) return faviconCache;
+  if (typeof window === 'undefined') {
+    faviconCache = {};
+    return faviconCache;
+  }
+  try {
+    const raw = localStorage.getItem(FAVICON_CACHE_KEY);
+    faviconCache = raw ? JSON.parse(raw) || {} : {};
+  } catch {
+    faviconCache = {};
+  }
+  return faviconCache;
+}
+
+function saveFaviconCache() {
+  if (typeof window === 'undefined' || !faviconCache) return;
+  try {
+    const entries = Object.entries(faviconCache);
+    if (entries.length > FAVICON_MAX_ENTRIES) {
+      entries.sort((a, b) => (b[1]?.ts || b[1]?.failAt || 0) - (a[1]?.ts || a[1]?.failAt || 0));
+      faviconCache = Object.fromEntries(entries.slice(0, FAVICON_MAX_ENTRIES));
+    }
+    localStorage.setItem(FAVICON_CACHE_KEY, JSON.stringify(faviconCache));
+  } catch {
+    // 忽略存储配额限制
+  }
+}
+
+function blobToDataUrl(blob) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onloadend = () => resolve(String(reader.result || ''));
+    reader.onerror = reject;
+    reader.readAsDataURL(blob);
+  });
+}
+
+function fetchAndCacheFavicon(domain) {
+  if (!domain) return Promise.resolve({ ok: false });
+  if (inFlightFavicons.has(domain)) {
+    return inFlightFavicons.get(domain);
+  }
+  const apiUrl = `/api/favicon?domain=${encodeURIComponent(domain)}`;
+  const task = (async () => {
+    try {
+      const res = await fetch(apiUrl);
+      if (!res.ok) {
+        loadFaviconCache()[domain] = { failAt: Date.now() };
+        saveFaviconCache();
+        return { ok: false };
+      }
+      const blob = await res.blob();
+      if (!blob || blob.size < 16) {
+        loadFaviconCache()[domain] = { failAt: Date.now() };
+        saveFaviconCache();
+        return { ok: false };
+      }
+      if (blob.size <= FAVICON_MAX_BYTES) {
+        const dataUrl = await blobToDataUrl(blob);
+        if (dataUrl.startsWith('data:')) {
+          loadFaviconCache()[domain] = { dataUrl, ts: Date.now() };
+          saveFaviconCache();
+          return { ok: true, src: dataUrl };
+        }
+      }
+      return { ok: true, src: apiUrl };
+    } catch {
+      return { ok: false };
+    } finally {
+      inFlightFavicons.delete(domain);
+    }
+  })();
+
+  inFlightFavicons.set(domain, task);
+  return task;
+}
 
 const INLINE_SVGS = {
   github: (
@@ -154,8 +241,61 @@ const INLINE_IMG_SVGS = {
 };
 
 export default function SiteIcon({ site, className = 'logo' }) {
-  const [imgFailed, setImgFailed] = useState(false);
   const icon = site?.icon;
+  const domain =
+    icon?.domain ||
+    (() => {
+      try {
+        return site?.url ? new URL(site.url).hostname.toLowerCase() : '';
+      } catch {
+        return '';
+      }
+    })();
+
+  const shouldUseFavicon =
+    Boolean(icon) &&
+    icon.type !== 'img' &&
+    !(icon.type === 'svg' && INLINE_SVGS[icon.key]) &&
+    !(icon.type === 'url' && icon.src) &&
+    Boolean(domain);
+
+  const initialCacheEntry = shouldUseFavicon ? loadFaviconCache()[domain] : null;
+  const hasCachedDataUrl = Boolean(initialCacheEntry?.dataUrl);
+
+  const [imgFailed, setImgFailed] = useState(
+    () =>
+      !hasCachedDataUrl &&
+      Boolean(initialCacheEntry?.failAt) &&
+      Date.now() - initialCacheEntry.failAt < FAVICON_FAIL_TTL
+  );
+  const [faviconSrc, setFaviconSrc] = useState(() =>
+    hasCachedDataUrl ? initialCacheEntry.dataUrl : ''
+  );
+
+  useEffect(() => {
+    if (!shouldUseFavicon || !domain) return;
+    const entry = loadFaviconCache()[domain];
+    const now = Date.now();
+    if (entry?.dataUrl && now - (entry.ts || 0) < FAVICON_CACHE_TTL) {
+      return;
+    }
+    if (!entry?.dataUrl && entry?.failAt && now - entry.failAt < FAVICON_FAIL_TTL) {
+      return;
+    }
+    let cancelled = false;
+    fetchAndCacheFavicon(domain).then((res) => {
+      if (cancelled) return;
+      if (res.ok && res.src) {
+        setFaviconSrc(res.src);
+        setImgFailed(false);
+      } else if (!entry?.dataUrl) {
+        setImgFailed(true);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [shouldUseFavicon, domain]);
 
   if (!icon) {
     return (
@@ -211,34 +351,28 @@ export default function SiteIcon({ site, className = 'logo' }) {
         <img
           src={icon.src}
           alt={site.name}
-          loading="lazy"
+          decoding="sync"
           onError={() => setImgFailed(true)}
         />
       </span>
     );
   }
 
-  const domain =
-    icon.domain ||
-    (() => {
-      try {
-        return new URL(site.url).hostname;
-      } catch {
-        return '';
-      }
-    })();
-
-  if (!imgFailed && domain) {
+  if (!imgFailed && domain && faviconSrc) {
     return (
       <span className={className}>
         <img
-          src={`/api/favicon?domain=${encodeURIComponent(domain)}`}
+          src={faviconSrc}
           alt={site.name}
-          loading="lazy"
+          decoding="sync"
           onError={() => setImgFailed(true)}
         />
       </span>
     );
+  }
+
+  if (!imgFailed && domain && !faviconSrc) {
+    return <span className={className} aria-hidden="true" />;
   }
 
   return (
