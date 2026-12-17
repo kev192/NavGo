@@ -738,7 +738,8 @@ form.search input::placeholder {
   display: block;
 }
 
-.logo img.invert {
+.logo img.invert,
+.logo svg.invert {
   filter: brightness(0) invert(1);
 }
 
