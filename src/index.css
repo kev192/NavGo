@@ -94,6 +94,8 @@ button {
   left: 0;
   right: 0;
   height: 580px;
+  background-color: #dce7f5;
+  background-image: linear-gradient(180deg, #cfdcf0 0%, #e4ecf7 55%, transparent 100%);
   background-size: cover;
   background-position: center top;
   background-repeat: no-repeat;
@@ -103,6 +105,11 @@ button {
   -webkit-mask-image: linear-gradient(#000 58%, #0000 98%);
   mask-image: linear-gradient(#000 58%, #0000 98%);
   transition: height 0.35s ease, opacity 0.3s ease;
+}
+
+:root[data-theme='dark'] .land {
+  background-color: #161d29;
+  background-image: linear-gradient(180deg, #1b2434 0%, #161d29 55%, transparent 100%);
 }
 
 .land.compact {
