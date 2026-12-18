@@ -1305,7 +1305,16 @@ export default function App() {
               {showClock && (
                 <>
                   <div className="clock">
-                    <h1>{formatTime(now)}</h1>
+                    {(() => {
+                      const [hh, mm] = formatTime(now).split(':');
+                      return (
+                        <h1>
+                          <span>{hh}</span>
+                          <span className="clock-colon">:</span>
+                          <span>{mm}</span>
+                        </h1>
+                      );
+                    })()}
                   </div>
                   <div className="calendar-wrap" ref={calendarRef}>
                     <button

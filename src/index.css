@@ -288,27 +288,61 @@ main.container {
 /* Hero 区域 */
 .hero {
   text-align: center;
-  padding: 39px 0 56px;
+  padding: 28px 0 46px;
 }
 
 .hero.no-clock {
-  padding-top: 72px;
+  padding-top: 64px;
 }
 
 .clock h1 {
   margin: 0;
-  font-size: 82px;
-  font-weight: 400;
-  line-height: 1.14;
-  letter-spacing: -3px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: clamp(56px, 5.5vw, 72px);
+  font-weight: 500;
+  line-height: 1.08;
+  letter-spacing: -2px;
   font-variant-numeric: tabular-nums;
-  color: var(--ink);
+  background: linear-gradient(180deg, #0f172a 15%, #334155 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  filter: drop-shadow(0 4px 16px rgba(15, 23, 42, 0.08));
+  user-select: none;
+}
+
+:root[data-theme='dark'] .clock h1 {
+  background: linear-gradient(180deg, #ffffff 20%, #cbd5e1 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  filter: drop-shadow(0 4px 18px rgba(0, 0, 0, 0.38));
+}
+
+.clock-colon {
+  display: inline-block;
+  transform: translateY(-0.07em);
+  margin: 0 3px;
+  font-weight: 400;
+  animation: colonPulse 2.4s ease-in-out infinite;
+}
+
+@keyframes colonPulse {
+  0%,
+  100% {
+    opacity: 0.65;
+  }
+  50% {
+    opacity: 0.28;
+  }
 }
 
 .calendar-wrap {
   position: relative;
   display: inline-block;
-  margin-top: 4px;
+  margin-top: 8px;
   margin-bottom: 10px;
 }
 
@@ -316,15 +350,27 @@ main.container {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 4px 12px;
+  padding: 5px 14px;
   border-radius: 20px;
-  font-size: 14px;
+  font-size: 13.5px;
+  font-weight: 500;
   color: var(--ink);
-  transition: background-color 0.2s;
+  background: var(--glass);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(255, 255, 255, 0.48);
+  box-shadow: 0 2px 10px rgba(15, 23, 42, 0.05);
+  transition: background-color 0.2s, transform 0.2s, box-shadow 0.2s;
+}
+
+:root[data-theme='dark'] .calendar-btn {
+  border-color: rgba(255, 255, 255, 0.12);
+  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.22);
 }
 
 .calendar-btn:hover {
-  background: var(--glass);
+  background: var(--card);
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.08);
 }
 
 .calendar-panel {
@@ -450,8 +496,9 @@ main.container {
 
 .daily-line {
   display: inline-block;
-  margin: 0 auto 26px;
+  margin: 0 auto 22px;
   font-size: 13px;
+  letter-spacing: 0.2px;
   color: var(--sub);
   cursor: pointer;
   padding: 2px 10px;
@@ -1489,11 +1536,22 @@ footer.footer a:hover {
   }
 
   .hero {
-    padding: 24px 0 38px;
+    padding: 16px 0 28px;
   }
 
   .clock h1 {
-    font-size: 64px;
+    font-size: 48px;
+    letter-spacing: -1.5px;
+  }
+
+  .calendar-btn {
+    font-size: 12.5px;
+    padding: 4px 12px;
+  }
+
+  .daily-line {
+    margin: 0 auto 18px;
+    font-size: 12.5px;
   }
 
   form.search {
