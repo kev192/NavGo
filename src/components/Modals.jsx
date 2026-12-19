@@ -108,7 +108,7 @@ export function SettingsModal({
           {[
             { id: 'dawn', label: '晨曦山峦' },
             { id: 'minimal', label: '云海晨峰' },
-            { id: 'starry', label: '静海微澜' },
+            { id: 'starry', label: '林海晨雾' },
             { id: 'bing', label: '必应每日' },
           ].map((item) => (
             <button
