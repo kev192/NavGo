@@ -1,11 +1,35 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ArrowDown, ArrowUp, Pencil, Search, Trash2, X } from 'lucide-react';
 import { CATEGORIES } from '../data/sites';
 import SiteIcon from './SiteIcon';
 import BrandMark from './BrandMark';
 import TurnstileWidget from './TurnstileWidget';
 
+let openModalCount = 0;
+let prevBodyOverflow = '';
+let prevHtmlOverflow = '';
+
+function useLockBodyScroll() {
+  useEffect(() => {
+    if (openModalCount === 0) {
+      prevBodyOverflow = document.body.style.overflow;
+      prevHtmlOverflow = document.documentElement.style.overflow;
+      document.body.style.overflow = 'hidden';
+      document.documentElement.style.overflow = 'hidden';
+    }
+    openModalCount += 1;
+    return () => {
+      openModalCount = Math.max(0, openModalCount - 1);
+      if (openModalCount === 0) {
+        document.body.style.overflow = prevBodyOverflow;
+        document.documentElement.style.overflow = prevHtmlOverflow;
+      }
+    };
+  }, []);
+}
+
 function ModalShell({ title, onClose, children }) {
+  useLockBodyScroll();
   return (
     <div className="modal-backdrop" onClick={onClose}>
       <div className="modal-box" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true">
@@ -516,6 +540,7 @@ export function RecommendModal({ turnstileSiteKey = '', onSubmit, onClose }) {
 }
 
 export function UserLoginModal({ siteName = 'NavGo', onDemoLogin, onClose, showToast }) {
+  useLockBodyScroll();
   const [loading, setLoading] = useState('');
 
   const startLogin = async (provider) => {

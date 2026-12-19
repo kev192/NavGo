@@ -1363,6 +1363,8 @@ footer.footer a:hover {
   justify-content: center;
   padding: 20px;
   z-index: 100;
+  overscroll-behavior: contain;
+  touch-action: none;
   animation: fadeIn 0.16s ease;
 }
 
@@ -1371,6 +1373,8 @@ footer.footer a:hover {
   max-width: 440px;
   max-height: 90vh;
   overflow-y: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
   background: var(--bg);
   color: var(--ink);
   border: var(--card-border);
