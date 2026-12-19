@@ -61,28 +61,17 @@ function getTodayKey(date) {
   return `${y}-${m}-${d}`;
 }
 
-function getOrCreateDailyQuoteList(date) {
-  const todayKey = getTodayKey(date);
+function pickRandomQuoteIdx() {
   try {
-    const saved = JSON.parse(localStorage.getItem('navi_daily_quotes_v2') || 'null');
-    if (
-      saved &&
-      saved.date === todayKey &&
-      Array.isArray(saved.indices) &&
-      saved.indices.length === 5
-    ) {
-      return saved.indices.map((i) => i % DAILY_QUOTES.length);
+    const prev = Number(localStorage.getItem('navi_last_quote_idx'));
+    let next = Math.floor(Math.random() * DAILY_QUOTES.length);
+    if (DAILY_QUOTES.length > 1 && next === prev) {
+      next = (next + 1 + Math.floor(Math.random() * (DAILY_QUOTES.length - 1))) % DAILY_QUOTES.length;
     }
-    const pool = Array.from({ length: DAILY_QUOTES.length }, (_, i) => i);
-    for (let i = pool.length - 1; i > 0; i--) {
-      const j = Math.floor(Math.random() * (i + 1));
-      [pool[i], pool[j]] = [pool[j], pool[i]];
-    }
-    const picked = pool.slice(0, Math.min(5, DAILY_QUOTES.length));
-    localStorage.setItem('navi_daily_quotes_v2', JSON.stringify({ date: todayKey, indices: picked }));
-    return picked;
+    localStorage.setItem('navi_last_quote_idx', String(next));
+    return next;
   } catch {
-    return [0, 1, 2, 3, 4].map((i) => i % DAILY_QUOTES.length);
+    return Math.floor(Math.random() * DAILY_QUOTES.length);
   }
 }
 
@@ -160,13 +149,9 @@ export default function App() {
   const [showFeatured, setShowFeatured] = useState(() => readStorage('navi_show_featured', true));
   const [openNewTab, setOpenNewTab] = useState(() => readStorage('navi_new_tab', true));
 
-  // 时间、每日一言（每天随机 5 句，每 5 秒上下翻动）、滚动状态
+  // 时间、每日一言（每次打开或刷新随机抽取一句，点击可切换）、滚动状态
   const [now, setNow] = useState(() => new Date());
-  const [dailyQuoteIndices, setDailyQuoteIndices] = useState(() =>
-    getOrCreateDailyQuoteList(new Date())
-  );
-  const [quoteIdx, setQuoteIdx] = useState(0);
-  const [quotePaused, setQuotePaused] = useState(false);
+  const [quoteIdx, setQuoteIdx] = useState(() => pickRandomQuoteIdx());
   const [calendarOpen, setCalendarOpen] = useState(false);
   const [showBackTop, setShowBackTop] = useState(false);
 
@@ -694,26 +679,10 @@ export default function App() {
 
   useEffect(() => {
     const timer = setInterval(() => {
-      const current = new Date();
-      setNow((prev) => {
-        if (getTodayKey(prev) !== getTodayKey(current)) {
-          setDailyQuoteIndices(getOrCreateDailyQuoteList(current));
-          setQuoteIdx(0);
-        }
-        return current;
-      });
+      setNow(new Date());
     }, 15000);
     return () => clearInterval(timer);
   }, []);
-
-  // 每日一言每 5 秒自动上下翻动切换（5 句循环，悬停暂停）
-  useEffect(() => {
-    if (view !== 'home' || !showQuote || quotePaused || dailyQuoteIndices.length <= 1) return;
-    const timer = setInterval(() => {
-      setQuoteIdx((prev) => (prev + 1) % dailyQuoteIndices.length);
-    }, 5000);
-    return () => clearInterval(timer);
-  }, [view, showQuote, quotePaused, dailyQuoteIndices.length]);
 
   useEffect(() => {
     const onDocClick = (e) => {
@@ -744,12 +713,16 @@ export default function App() {
   };
 
   const nextQuote = () => {
-    setQuoteIdx((prev) => (prev + 1) % Math.max(1, dailyQuoteIndices.length));
+    setQuoteIdx((prev) => {
+      const next = (prev + 1) % DAILY_QUOTES.length;
+      try {
+        localStorage.setItem('navi_last_quote_idx', String(next));
+      } catch {}
+      return next;
+    });
   };
 
-  const currentQuoteText =
-    DAILY_QUOTES[dailyQuoteIndices[quoteIdx % Math.max(1, dailyQuoteIndices.length)]] ||
-    DAILY_QUOTES[0];
+  const currentQuoteText = DAILY_QUOTES[quoteIdx] || DAILY_QUOTES[0];
 
   const currentEngine =
     SEARCH_ENGINES.find((e) => e.id === engineId) || SEARCH_ENGINES[0];
@@ -1459,9 +1432,7 @@ export default function App() {
                       type="button"
                       className="daily-line"
                       onClick={nextQuote}
-                      onMouseEnter={() => setQuotePaused(true)}
-                      onMouseLeave={() => setQuotePaused(false)}
-                      title="点击切换下一句（每天精选 5 句每 5 秒轮换）"
+                      title="点击切换下一句"
                     >
                       <span key={currentQuoteText} className="daily-line-text">
                         {currentQuoteText}

@@ -83,7 +83,7 @@ export function SettingsModal({
         <div className="seg-group four">
           {[
             { id: 'dawn', label: '晨曦山峦' },
-            { id: 'minimal', label: '雪岚淡雾' },
+            { id: 'minimal', label: '云海晨峰' },
             { id: 'starry', label: '深邃星夜' },
             { id: 'bing', label: '必应每日' },
           ].map((item) => (
