@@ -1760,13 +1760,31 @@ footer.footer a:hover {
   }
 
   .browse-head {
+    flex-wrap: wrap;
+    gap: 8px 10px;
     background: var(--card);
     backdrop-filter: blur(16px);
     -webkit-backdrop-filter: blur(16px);
     border: var(--card-border);
     border-radius: 14px;
-    padding: 10px 14px;
+    padding: 10px 12px;
     box-shadow: var(--shadow);
+  }
+
+  .browse-head h2 {
+    font-size: 16px;
+    white-space: nowrap;
+  }
+
+  .browse-head .browse-count {
+    font-size: 12px;
+    white-space: nowrap;
+  }
+
+  .browse-head .row-action {
+    padding: 4px 9px;
+    font-size: 12.5px;
+    gap: 4px;
   }
 
   .browse .content {
