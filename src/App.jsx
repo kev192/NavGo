@@ -143,7 +143,15 @@ export default function App() {
 
   // 主题与偏好设置
   const [themeMode, setThemeMode] = useState(() => localStorage.getItem('navi_theme') || 'light');
+  const [wallpaperMode, setWallpaperMode] = useState(
+    () => localStorage.getItem('navi_wallpaper') || 'dawn'
+  );
   const [showClock, setShowClock] = useState(() => readStorage('navi_show_clock', true));
+  const [showDate, setShowDate] = useState(() => readStorage('navi_show_date', true));
+  const [showQuote, setShowQuote] = useState(() => readStorage('navi_show_quote', true));
+  const [showSearch, setShowSearch] = useState(() => readStorage('navi_show_search', true));
+  const [showQuick, setShowQuick] = useState(() => readStorage('navi_show_quick', true));
+  const [showFeatured, setShowFeatured] = useState(() => readStorage('navi_show_featured', true));
   const [openNewTab, setOpenNewTab] = useState(() => readStorage('navi_new_tab', true));
 
   // 时间、每日一句、滚动状态
@@ -157,6 +165,8 @@ export default function App() {
   const [engineMenuOpen, setEngineMenuOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [suggestVisible, setSuggestVisible] = useState(false);
+  const [activeSuggestIdx, setActiveSuggestIdx] = useState(-1);
+  const searchInputRef = useRef(null);
 
   // 本地数据与云端数据严格隔离（绝不用云端覆盖本地）
   const [localQuickIds, setLocalQuickIds] = useState(() => {
@@ -584,8 +594,85 @@ export default function App() {
   }, [themeMode]);
 
   useEffect(() => {
+    localStorage.setItem('navi_wallpaper', wallpaperMode);
+  }, [wallpaperMode]);
+
+  useEffect(() => {
     localStorage.setItem('navi_show_clock', JSON.stringify(showClock));
   }, [showClock]);
+
+  useEffect(() => {
+    localStorage.setItem('navi_show_date', JSON.stringify(showDate));
+  }, [showDate]);
+
+  useEffect(() => {
+    localStorage.setItem('navi_show_quote', JSON.stringify(showQuote));
+  }, [showQuote]);
+
+  useEffect(() => {
+    localStorage.setItem('navi_show_search', JSON.stringify(showSearch));
+  }, [showSearch]);
+
+  useEffect(() => {
+    localStorage.setItem('navi_show_quick', JSON.stringify(showQuick));
+  }, [showQuick]);
+
+  useEffect(() => {
+    localStorage.setItem('navi_show_featured', JSON.stringify(showFeatured));
+  }, [showFeatured]);
+
+  // 全局键盘快捷键：/ 或 Ctrl+K 聚焦搜索框，1/2/3 快速切换视图
+  useEffect(() => {
+    const onGlobalKey = (e) => {
+      if (modal || view === 'admin') return;
+      const tag = document.activeElement?.tagName;
+      const isEditing =
+        tag === 'INPUT' ||
+        tag === 'TEXTAREA' ||
+        tag === 'SELECT' ||
+        document.activeElement?.isContentEditable;
+
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        if (!showSearch) return;
+        e.preventDefault();
+        if (view !== 'home') setView('home');
+        setTimeout(() => {
+          searchInputRef.current?.focus();
+          setSuggestVisible(true);
+        }, 20);
+        return;
+      }
+
+      if (isEditing || e.ctrlKey || e.metaKey || e.altKey) return;
+
+      if (e.key === '/') {
+        if (!showSearch) return;
+        e.preventDefault();
+        if (view !== 'home') setView('home');
+        setTimeout(() => {
+          searchInputRef.current?.focus();
+          setSuggestVisible(true);
+        }, 20);
+      } else if (e.key === '1') {
+        setView('home');
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      } else if (e.key === '2') {
+        setView('explore');
+        setBrowseCategory('全部');
+        setBrowseTag('');
+        setBrowseQuery('');
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      } else if (e.key === '3') {
+        setView('favorites');
+        setBrowseCategory('全部');
+        setBrowseTag('');
+        setBrowseQuery('');
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      }
+    };
+    window.addEventListener('keydown', onGlobalKey);
+    return () => window.removeEventListener('keydown', onGlobalKey);
+  }, [modal, view, showSearch]);
 
   useEffect(() => {
     localStorage.setItem('navi_new_tab', JSON.stringify(openNewTab));
@@ -654,6 +741,13 @@ export default function App() {
 
   const handleSearchSubmit = (e) => {
     e.preventDefault();
+    if (suggestVisible && activeSuggestIdx >= 0 && suggestions[activeSuggestIdx]) {
+      const target = suggestions[activeSuggestIdx];
+      window.open(target.url, openNewTab ? '_blank' : '_self', 'noopener,noreferrer');
+      setSuggestVisible(false);
+      setActiveSuggestIdx(-1);
+      return;
+    }
     const q = query.trim();
     if (!q) return;
     if (/^https?:\/\//i.test(q) || /^[a-z0-9-]+(\.[a-z]{2,})+(\/.*)?$/i.test(q)) {
@@ -1155,10 +1249,10 @@ export default function App() {
 
   return (
     <div className="app-shell">
-      {/* 顶部山景氛围背景 */}
+      {/* 顶部山景 / 极简氛围背景 */}
       <div
-        className={`land${view !== 'home' ? ' compact' : ''}`}
-        style={{ backgroundImage: 'url(/dawn.webp)' }}
+        className={`land bg-${wallpaperMode}${view !== 'home' ? ' compact' : ''}`}
+        style={wallpaperMode === 'dawn' ? { backgroundImage: 'url(/dawn.webp)' } : undefined}
       />
 
       {/* 管理后台页面隐藏前台顶部导航栏 */}
@@ -1301,9 +1395,11 @@ export default function App() {
         ) : view === 'home' ? (
           <>
             {/* Hero 区域 */}
-            <section className={`hero${showClock ? '' : ' no-clock'}`}>
-              {showClock && (
-                <>
+            {(showClock || showDate || showQuote || showSearch) && (
+              <section
+                className={`hero${!(showClock || showDate || showQuote) ? ' no-clock' : ''}`}
+              >
+                {showClock && (
                   <div className="clock">
                     {(() => {
                       const [hh, mm] = formatTime(now).split(':');
@@ -1316,6 +1412,8 @@ export default function App() {
                       );
                     })()}
                   </div>
+                )}
+                {showDate && (
                   <div className="calendar-wrap" ref={calendarRef}>
                     <button
                       type="button"
@@ -1330,89 +1428,124 @@ export default function App() {
                       <CalendarPanel today={now} onClose={() => setCalendarOpen(false)} />
                     )}
                   </div>
+                )}
+                {showQuote && (
                   <div>
                     <button type="button" className="daily-line" onClick={nextQuote}>
                       {DAILY_QUOTES[quoteIdx]}
                     </button>
                   </div>
-                </>
-              )}
+                )}
 
-              {/* 搜索框 */}
-              <div className="search-wrap" ref={searchRef}>
-                <form className="search" onSubmit={handleSearchSubmit}>
-                  <div className="engine-wrap" ref={engineRef}>
-                    <button
-                      type="button"
-                      className="engine-btn"
-                      aria-label="切换搜索引擎"
-                      onClick={() => setEngineMenuOpen((v) => !v)}
-                    >
-                      <EngineIcon id={currentEngine.id} size={20} />
-                      <ChevronDown size={14} strokeWidth={2} />
-                    </button>
+                {/* 搜索框 */}
+                {showSearch && (
+                  <div className="search-wrap" ref={searchRef}>
+                    <form className="search" onSubmit={handleSearchSubmit}>
+                      <div className="engine-wrap" ref={engineRef}>
+                        <button
+                          type="button"
+                          className="engine-btn"
+                          aria-label="切换搜索引擎"
+                          onClick={() => setEngineMenuOpen((v) => !v)}
+                        >
+                          <EngineIcon id={currentEngine.id} size={20} />
+                          <ChevronDown size={14} strokeWidth={2} />
+                        </button>
 
-                    {engineMenuOpen && (
-                      <div className="engine-menu">
-                        {SEARCH_ENGINES.map((eng) => (
-                          <button
-                            key={eng.id}
-                            type="button"
-                            className={eng.id === engineId ? 'on' : ''}
+                        {engineMenuOpen && (
+                          <div className="engine-menu">
+                            {SEARCH_ENGINES.map((eng) => (
+                              <button
+                                key={eng.id}
+                                type="button"
+                                className={eng.id === engineId ? 'on' : ''}
+                                onClick={() => {
+                                  setEngineId(eng.id);
+                                  setEngineMenuOpen(false);
+                                }}
+                              >
+                                <EngineIcon id={eng.id} size={18} />
+                                <span>{eng.name}</span>
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+
+                      <input
+                        ref={searchInputRef}
+                        type="text"
+                        placeholder="搜索网页或输入网址"
+                        value={query}
+                        onFocus={() => setSuggestVisible(true)}
+                        onChange={(e) => {
+                          setQuery(e.target.value);
+                          setSuggestVisible(true);
+                          setActiveSuggestIdx(-1);
+                        }}
+                        onKeyDown={(e) => {
+                          if (!suggestVisible || suggestions.length === 0) {
+                            if (e.key === 'Escape') {
+                              setSuggestVisible(false);
+                              e.currentTarget.blur();
+                            }
+                            return;
+                          }
+                          if (e.key === 'ArrowDown') {
+                            e.preventDefault();
+                            setActiveSuggestIdx((prev) => (prev + 1) % suggestions.length);
+                          } else if (e.key === 'ArrowUp') {
+                            e.preventDefault();
+                            setActiveSuggestIdx((prev) =>
+                              prev <= 0 ? suggestions.length - 1 : prev - 1
+                            );
+                          } else if (e.key === 'Escape') {
+                            setSuggestVisible(false);
+                            setActiveSuggestIdx(-1);
+                            e.currentTarget.blur();
+                          }
+                        }}
+                      />
+
+                      {!query && <kbd className="search-kbd">/</kbd>}
+
+                      <button type="submit" className="search-submit" aria-label="搜索">
+                        <Search size={21} strokeWidth={1.9} />
+                      </button>
+                    </form>
+
+                    {suggestVisible && suggestions.length > 0 && (
+                      <div className="suggest">
+                        {suggestions.map((site, sIdx) => (
+                          <a
+                            key={site.id}
+                            href={site.url}
+                            target={linkTarget}
+                            rel="noopener noreferrer"
+                            className={`suggest-item${sIdx === activeSuggestIdx ? ' active' : ''}`}
+                            onMouseEnter={() => setActiveSuggestIdx(sIdx)}
                             onClick={() => {
-                              setEngineId(eng.id);
-                              setEngineMenuOpen(false);
+                              setSuggestVisible(false);
+                              setActiveSuggestIdx(-1);
                             }}
                           >
-                            <EngineIcon id={eng.id} size={18} />
-                            <span>{eng.name}</span>
-                          </button>
+                            <SiteIcon site={site} />
+                            <div className="s-meta">
+                              <b>{site.name}</b>
+                              <small>{site.desc}</small>
+                            </div>
+                          </a>
                         ))}
                       </div>
                     )}
                   </div>
-
-                  <input
-                    type="text"
-                    placeholder="搜索网页或输入网址"
-                    value={query}
-                    onFocus={() => setSuggestVisible(true)}
-                    onChange={(e) => {
-                      setQuery(e.target.value);
-                      setSuggestVisible(true);
-                    }}
-                  />
-
-                  <button type="submit" className="search-submit" aria-label="搜索">
-                    <Search size={21} strokeWidth={1.9} />
-                  </button>
-                </form>
-
-                {suggestVisible && suggestions.length > 0 && (
-                  <div className="suggest">
-                    {suggestions.map((site) => (
-                      <a
-                        key={site.id}
-                        href={site.url}
-                        target={linkTarget}
-                        rel="noopener noreferrer"
-                        className="suggest-item"
-                        onClick={() => setSuggestVisible(false)}
-                      >
-                        <SiteIcon site={site} />
-                        <div className="s-meta">
-                          <b>{site.name}</b>
-                          <small>{site.desc}</small>
-                        </div>
-                      </a>
-                    ))}
-                  </div>
                 )}
-              </div>
-            </section>
+              </section>
+            )}
 
             {/* 快速访问（编辑态仅保留鼠标拖动调序 + 替换 + 删除） */}
-            <section className="shortcuts">
+            {showQuick && (
+              <section className="shortcuts">
               <div className="row">
                 <h2>快速访问</h2>
                 <button
@@ -1499,8 +1632,10 @@ export default function App() {
                 </button>
               </div>
             </section>
+            )}
 
             {/* 精选站点（= 探索的前 8 个版本） */}
+            {showFeatured && (
             <section className="directory">
               <div className="row">
                 <h2>精选站点</h2>
@@ -1559,6 +1694,7 @@ export default function App() {
                 })}
               </div>
             </section>
+            )}
           </>
         ) : (
           /* 探索 & 我的收藏 子视图 */
@@ -1806,8 +1942,20 @@ export default function App() {
         <SettingsModal
           themeMode={themeMode}
           setThemeMode={setThemeMode}
+          wallpaperMode={wallpaperMode}
+          setWallpaperMode={setWallpaperMode}
           showClock={showClock}
           setShowClock={setShowClock}
+          showDate={showDate}
+          setShowDate={setShowDate}
+          showQuote={showQuote}
+          setShowQuote={setShowQuote}
+          showSearch={showSearch}
+          setShowSearch={setShowSearch}
+          showQuick={showQuick}
+          setShowQuick={setShowQuick}
+          showFeatured={showFeatured}
+          setShowFeatured={setShowFeatured}
           openNewTab={openNewTab}
           setOpenNewTab={setOpenNewTab}
           onExport={handleExportFavorites}

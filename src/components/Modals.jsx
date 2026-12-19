@@ -24,8 +24,20 @@ function ModalShell({ title, onClose, children }) {
 export function SettingsModal({
   themeMode,
   setThemeMode,
+  wallpaperMode,
+  setWallpaperMode,
   showClock,
   setShowClock,
+  showDate,
+  setShowDate,
+  showQuote,
+  setShowQuote,
+  showSearch,
+  setShowSearch,
+  showQuick,
+  setShowQuick,
+  showFeatured,
+  setShowFeatured,
   openNewTab,
   setOpenNewTab,
   onExport,
@@ -42,10 +54,19 @@ export function SettingsModal({
     onImport(file);
   };
 
+  const moduleSwitches = [
+    { label: '显示时钟', checked: showClock, onChange: setShowClock },
+    { label: '显示日期', checked: showDate, onChange: setShowDate },
+    { label: '显示每日一言', checked: showQuote, onChange: setShowQuote },
+    { label: '显示搜索栏', checked: showSearch, onChange: setShowSearch },
+    { label: '显示快速访问', checked: showQuick, onChange: setShowQuick },
+    { label: '显示精选站点', checked: showFeatured, onChange: setShowFeatured },
+  ];
+
   return (
     <ModalShell title="偏好设置" onClose={onClose}>
       <div className="field">
-        <label htmlFor="theme-select">外观</label>
+        <label htmlFor="theme-select">外观主题</label>
         <select
           id="theme-select"
           value={themeMode}
@@ -57,14 +78,41 @@ export function SettingsModal({
         </select>
       </div>
 
-      <label className="check-row">
-        <input
-          type="checkbox"
-          checked={showClock}
-          onChange={(e) => setShowClock(e.target.checked)}
-        />
-        <span>显示日期与时间</span>
-      </label>
+      <div className="field">
+        <label>壁纸氛围</label>
+        <div className="seg-group">
+          {[
+            { id: 'dawn', label: '晨曦山峦' },
+            { id: 'minimal', label: '极简磨砂' },
+            { id: 'starry', label: '深邃星夜' },
+          ].map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              className={`seg-btn${wallpaperMode === item.id ? ' on' : ''}`}
+              onClick={() => setWallpaperMode(item.id)}
+            >
+              {item.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="field">
+        <label>起始页模块显示</label>
+        <div className="settings-switch-grid">
+          {moduleSwitches.map((item) => (
+            <label key={item.label} className="check-row compact">
+              <input
+                type="checkbox"
+                checked={item.checked}
+                onChange={(e) => item.onChange(e.target.checked)}
+              />
+              <span>{item.label}</span>
+            </label>
+          ))}
+        </div>
+      </div>
 
       <label className="check-row">
         <input
