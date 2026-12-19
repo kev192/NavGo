@@ -34,6 +34,7 @@ import CalendarPanel from './components/CalendarPanel';
 import {
   AddFavoriteModal,
   InfoModal,
+  LogoutConfirmModal,
   ManageUserCategoriesModal,
   QuickAccessPickerModal,
   RecommendModal,
@@ -52,13 +53,6 @@ function readStorage(key, fallback) {
   } catch {
     return fallback;
   }
-}
-
-function getTodayKey(date) {
-  const y = date.getFullYear();
-  const m = String(date.getMonth() + 1).padStart(2, '0');
-  const d = String(date.getDate()).padStart(2, '0');
-  return `${y}-${m}-${d}`;
 }
 
 function pickRandomQuoteIdx() {
@@ -1338,8 +1332,8 @@ export default function App() {
               <button
                 type="button"
                 className="login-btn"
-                title="点击退出登录"
-                onClick={handleUserLogout}
+                title="账号信息 / 退出登录"
+                onClick={() => setModal('logoutConfirm')}
               >
                 {userProfile.avatar ? (
                   <img
@@ -2058,6 +2052,14 @@ export default function App() {
             } catch {}
             showToast('已提交推荐，感谢你的分享！');
           }}
+          onClose={() => setModal(null)}
+        />
+      )}
+
+      {modal === 'logoutConfirm' && userProfile && (
+        <LogoutConfirmModal
+          user={userProfile}
+          onConfirm={handleUserLogout}
           onClose={() => setModal(null)}
         />
       )}

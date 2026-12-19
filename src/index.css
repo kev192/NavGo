@@ -1616,6 +1616,28 @@ footer.footer a:hover {
     gap: 5px;
   }
 
+  .login-btn span {
+    max-width: 72px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .land.compact {
+    height: 220px;
+    background-position: center top;
+    -webkit-mask-image: linear-gradient(#000 18%, #0000 86%);
+    mask-image: linear-gradient(#000 18%, #0000 86%);
+  }
+
+  .toast {
+    bottom: calc(74px + env(safe-area-inset-bottom));
+    max-width: calc(100vw - 32px);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
   nav.pill-nav {
     position: fixed;
     bottom: max(14px, env(safe-area-inset-bottom));
@@ -1695,6 +1717,25 @@ footer.footer a:hover {
     margin-top: 16px;
   }
 
+  .inner h1 {
+    font-size: 26px;
+    text-shadow: 0 1px 10px rgba(255, 255, 255, 0.65);
+  }
+
+  :root[data-theme='dark'] .inner h1 {
+    text-shadow: 0 2px 12px rgba(0, 0, 0, 0.55);
+  }
+
+  .browse-head {
+    background: var(--card);
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
+    border: var(--card-border);
+    border-radius: 14px;
+    padding: 10px 14px;
+    box-shadow: var(--shadow);
+  }
+
   .browse .content {
     flex-direction: column;
     align-items: stretch;
@@ -1710,17 +1751,34 @@ footer.footer a:hover {
     max-height: none;
     width: 100%;
     flex-direction: row;
+    gap: 8px;
+    padding: 2px 18px 4px 0;
     overflow-x: auto;
     scrollbar-width: none;
     flex-basis: auto;
+    -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 20px), transparent 100%);
+    mask-image: linear-gradient(to right, #000 calc(100% - 20px), transparent 100%);
   }
 
   .browse aside::-webkit-scrollbar {
     display: none;
   }
 
+  .browse aside button {
+    background: var(--card);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+    border: var(--card-border);
+    color: var(--ink);
+    padding: 7px 14px;
+    box-shadow: 0 2px 8px rgba(15, 23, 42, 0.05);
+  }
+
   .browse aside button.on {
-    box-shadow: none;
+    background: var(--primary);
+    color: #fff;
+    border-color: transparent;
+    box-shadow: 0 4px 12px rgba(33, 110, 230, 0.25);
   }
 
   .tags-bar {
@@ -1787,6 +1845,10 @@ footer.footer a:hover {
 
   .search-kbd {
     display: none;
+  }
+
+  .seg-group.four {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   .star-btn {

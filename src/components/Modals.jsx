@@ -768,6 +768,52 @@ export function ManageUserCategoriesModal({
   );
 }
 
+export function LogoutConfirmModal({ user, onConfirm, onClose }) {
+  if (!user) return null;
+  const providerLabel = user.provider === 'google' ? 'Google' : 'GitHub';
+  return (
+    <ModalShell title="退出登录" onClose={onClose}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 14 }}>
+        {user.avatar ? (
+          <img
+            src={user.avatar}
+            alt=""
+            style={{ width: 40, height: 40, borderRadius: '50%', objectFit: 'cover' }}
+          />
+        ) : null}
+        <div>
+          <div style={{ fontSize: 15, fontWeight: 600, color: 'var(--ink)' }}>{user.name}</div>
+          <div style={{ fontSize: 12.5, color: 'var(--sub)' }}>已通过 {providerLabel} 登录</div>
+        </div>
+      </div>
+      <p style={{ margin: '0 0 18px', fontSize: 13.5, color: 'var(--sub)', lineHeight: 1.65 }}>
+        确定退出当前账号吗？退出后将切回当前浏览器的本地数据，云端账号数据会安全保留，互不覆盖。
+      </p>
+      <div style={{ display: 'flex', gap: 10 }}>
+        <button
+          type="button"
+          className="ghost-btn"
+          style={{ border: '1px solid var(--edge)' }}
+          onClick={onClose}
+        >
+          取消
+        </button>
+        <button
+          type="button"
+          className="primary-btn"
+          style={{ background: '#ef4444' }}
+          onClick={() => {
+            onConfirm();
+            onClose();
+          }}
+        >
+          确认退出
+        </button>
+      </div>
+    </ModalShell>
+  );
+}
+
 export function UnstarConfirmModal({ site, onConfirm, onClose }) {
   if (!site) return null;
   return (
