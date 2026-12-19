@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowUp,
+  ArrowUpRight,
   Calendar,
   ChevronDown,
   ChevronRight,
@@ -210,7 +211,9 @@ export default function App() {
 
   const [editingQuick, setEditingQuick] = useState(false);
   const [draggedQuickId, setDraggedQuickId] = useState(null);
+  const [dragOverQuickId, setDragOverQuickId] = useState(null);
   const [draggedFavId, setDraggedFavId] = useState(null);
+  const [dragOverFavId, setDragOverFavId] = useState(null);
   const [replacingQuickId, setReplacingQuickId] = useState(null);
   const [editingFavoriteSite, setEditingFavoriteSite] = useState(null);
   const [favContextMenu, setFavContextMenu] = useState(null);
@@ -1532,6 +1535,7 @@ export default function App() {
                               <b>{site.name}</b>
                               <small>{site.desc}</small>
                             </div>
+                            {site.category && <span className="s-cat">{site.category}</span>}
                           </a>
                         ))}
                       </div>
@@ -1560,14 +1564,30 @@ export default function App() {
                 {quickSites.map((site) => (
                   <div
                     key={site.id}
-                    className={`shortcut-cell${draggedQuickId === site.id ? ' dragging' : ''}`}
+                    className={`shortcut-cell${draggedQuickId === site.id ? ' dragging' : ''}${
+                      dragOverQuickId === site.id && draggedQuickId !== site.id ? ' drag-over' : ''
+                    }`}
                     draggable={editingQuick}
                     onDragStart={() => setDraggedQuickId(site.id)}
+                    onDragEnter={() => {
+                      if (editingQuick && draggedQuickId && draggedQuickId !== site.id) {
+                        setDragOverQuickId(site.id);
+                      }
+                    }}
+                    onDragLeave={() => {
+                      if (dragOverQuickId === site.id) setDragOverQuickId(null);
+                    }}
                     onDragOver={(e) => {
                       if (editingQuick) e.preventDefault();
                     }}
-                    onDrop={() => handleDropQuickReorder(site.id)}
-                    onDragEnd={() => setDraggedQuickId(null)}
+                    onDrop={() => {
+                      setDragOverQuickId(null);
+                      handleDropQuickReorder(site.id);
+                    }}
+                    onDragEnd={() => {
+                      setDraggedQuickId(null);
+                      setDragOverQuickId(null);
+                    }}
                   >
                     {editingQuick && (
                       <>
@@ -1678,6 +1698,7 @@ export default function App() {
                           <b>{site.name}</b>
                           <small title={site.desc}>{site.desc}</small>
                         </div>
+                        <ArrowUpRight className="card-ext-icon" size={14} strokeWidth={2} />
                       </a>
                       <button
                         type="button"
@@ -1723,7 +1744,10 @@ export default function App() {
 
             <div className="browse">
               <div className="browse-head">
-                <h2>{view === 'explore' ? '站点分类' : '我的分类'}</h2>
+                <div style={{ display: 'flex', alignItems: 'baseline', gap: 8 }}>
+                  <h2>{view === 'explore' ? '站点分类' : '我的分类'}</h2>
+                  <span className="browse-count">共 {filteredBrowseSites.length} 项</span>
+                </div>
                 {view === 'explore' ? (
                   <button
                     type="button"
@@ -1813,18 +1837,34 @@ export default function App() {
                         return (
                           <article
                             key={site.id}
-                            className="card"
+                            className={`card${
+                              dragOverFavId === site.id && draggedFavId !== site.id
+                                ? ' drag-over'
+                                : ''
+                            }`}
                             draggable={canDragFav}
                             onDragStart={() => {
                               if (canDragFav) setDraggedFavId(site.id);
+                            }}
+                            onDragEnter={() => {
+                              if (canDragFav && draggedFavId && draggedFavId !== site.id) {
+                                setDragOverFavId(site.id);
+                              }
+                            }}
+                            onDragLeave={() => {
+                              if (dragOverFavId === site.id) setDragOverFavId(null);
                             }}
                             onDragOver={(e) => {
                               if (canDragFav) e.preventDefault();
                             }}
                             onDrop={() => {
+                              setDragOverFavId(null);
                               if (canDragFav) handleDropFavoriteReorder(site.id);
                             }}
-                            onDragEnd={() => setDraggedFavId(null)}
+                            onDragEnd={() => {
+                              setDraggedFavId(null);
+                              setDragOverFavId(null);
+                            }}
                             onContextMenu={(e) => {
                               if (view === 'favorites') {
                                 e.preventDefault();
@@ -1853,6 +1893,7 @@ export default function App() {
                                 <b>{site.name}</b>
                                 <small title={site.desc}>{site.desc}</small>
                               </div>
+                              <ArrowUpRight className="card-ext-icon" size={14} strokeWidth={2} />
                             </a>
                             <button
                               type="button"
@@ -2082,49 +2123,23 @@ export default function App() {
       {favContextMenu && (
         <div
           role="menu"
+          className="fav-ctx-menu"
           onClick={(e) => e.stopPropagation()}
           onContextMenu={(e) => e.preventDefault()}
           style={{
-            position: 'fixed',
             left: favContextMenu.x,
             top: favContextMenu.y,
-            zIndex: 1200,
-            minWidth: 160,
-            padding: 6,
-            borderRadius: 12,
-            background: 'var(--card)',
-            border: '1px solid var(--edge)',
-            boxShadow: '0 12px 32px rgba(15, 23, 42, 0.16)',
-            backdropFilter: 'blur(12px)',
           }}
         >
           <button
             type="button"
             role="menuitem"
+            className="fav-ctx-item"
             onClick={() => {
               const target = favContextMenu.site;
               setFavContextMenu(null);
               setEditingFavoriteSite(target);
               setModal('editFavorite');
-            }}
-            style={{
-              width: '100%',
-              display: 'flex',
-              alignItems: 'center',
-              gap: 8,
-              padding: '8px 10px',
-              borderRadius: 8,
-              fontSize: 13.5,
-              fontWeight: 500,
-              color: 'var(--ink)',
-              textAlign: 'left',
-              cursor: 'pointer',
-            }}
-            onMouseEnter={(e) => {
-              e.currentTarget.style.background = 'var(--soft)';
-            }}
-            onMouseLeave={(e) => {
-              e.currentTarget.style.background = 'transparent';
             }}
           >
             <Pencil size={14} />
@@ -2134,7 +2149,12 @@ export default function App() {
       )}
 
       {/* Toast */}
-      {toast && <div className="toast">{toast}</div>}
+      {toast && (
+        <div className="toast">
+          <span className="toast-dot" />
+          <span>{toast}</span>
+        </div>
+      )}
     </div>
   );
 }

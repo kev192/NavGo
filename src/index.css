@@ -418,6 +418,7 @@ main.container {
   box-shadow: 0 16px 48px #0f244726;
   z-index: 60;
   text-align: left;
+  animation: popDownCenter 0.18s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .cal-head {
@@ -628,6 +629,7 @@ form.search:focus-within {
   -webkit-backdrop-filter: blur(20px);
   border: var(--card-border);
   border-radius: 16px;
+  animation: popDown 0.18s cubic-bezier(0.16, 1, 0.3, 1);
   box-shadow: 0 12px 36px #0f244724;
   z-index: 50;
   text-align: left;
@@ -722,6 +724,7 @@ form.search:focus-within .search-kbd {
   box-shadow: 0 16px 48px #0f244726;
   z-index: 45;
   text-align: left;
+  animation: popDown 0.18s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .suggest-item {
@@ -730,12 +733,24 @@ form.search:focus-within .search-kbd {
   gap: 12px;
   padding: 9px 12px;
   border-radius: 12px;
-  transition: background-color 0.15s;
+  transition: background-color 0.15s, box-shadow 0.15s;
 }
 
 .suggest-item:hover,
 .suggest-item.active {
   background: var(--hover);
+  box-shadow: inset 3px 0 0 var(--blue);
+}
+
+.suggest-item .s-cat {
+  font-size: 11.5px;
+  color: var(--sub);
+  background: var(--soft);
+  border: 1px solid var(--edge);
+  padding: 2px 8px;
+  border-radius: 999px;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .suggest-item .logo {
@@ -1348,6 +1363,7 @@ footer.footer a:hover {
   justify-content: center;
   padding: 20px;
   z-index: 100;
+  animation: fadeIn 0.16s ease;
 }
 
 .modal-box {
@@ -1361,6 +1377,7 @@ footer.footer a:hover {
   border-radius: 24px;
   padding: 24px;
   box-shadow: 0 16px 80px #0f1f4040;
+  animation: popIn 0.2s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .modal-head {
@@ -1534,14 +1551,30 @@ footer.footer a:hover {
   bottom: 30px;
   left: 50%;
   transform: translateX(-50%);
-  background: var(--primary);
-  color: #fff;
-  padding: 10px 20px;
-  border-radius: 24px;
-  font-size: 14px;
-  box-shadow: 0 8px 28px #18428540;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  background: rgba(17, 24, 39, 0.86);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  color: #f8fafc;
+  padding: 9px 18px;
+  border-radius: 999px;
+  font-size: 13.5px;
+  font-weight: 500;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.24);
   z-index: 200;
-  animation: toastIn 0.2s ease;
+  animation: toastIn 0.22s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.toast-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #38bdf8;
+  box-shadow: 0 0 8px rgba(56, 189, 248, 0.7);
+  flex-shrink: 0;
 }
 
 @keyframes toastIn {
@@ -2126,6 +2159,8 @@ footer.footer a:hover {
   height: 44px;
   border-radius: 50%;
   background: var(--card);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
   border: var(--card-border);
   box-shadow: 0 6px 24px #16305824;
   display: flex;
@@ -2133,11 +2168,123 @@ footer.footer a:hover {
   justify-content: center;
   color: var(--blue);
   z-index: 45;
+  animation: popIn 0.2s cubic-bezier(0.16, 1, 0.3, 1);
   transition: transform 0.2s, box-shadow 0.2s;
 }
 
 .back-to-top:hover {
   transform: translateY(-2px);
+}
+
+/* 卡片直达指示与拖拽目标高亮 */
+.card-ext-icon {
+  color: var(--sub);
+  opacity: 0;
+  flex-shrink: 0;
+  transform: translate(-4px, 4px);
+  transition: opacity 0.18s, transform 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+article.card:hover .card-ext-icon {
+  opacity: 0.65;
+  transform: translate(0, 0);
+}
+
+article.card.drag-over,
+.shortcut-cell.drag-over .logo {
+  outline: 2px dashed var(--blue);
+  outline-offset: 2px;
+  transform: scale(1.02);
+}
+
+.browse-count {
+  font-size: 12.5px;
+  color: var(--sub);
+  font-weight: 500;
+}
+
+.fav-ctx-menu {
+  position: fixed;
+  z-index: 1200;
+  min-width: 164px;
+  padding: 6px;
+  border-radius: 12px;
+  background: var(--card);
+  border: 1px solid var(--edge);
+  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.18);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  animation: popDown 0.16s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.fav-ctx-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  font-size: 13.5px;
+  font-weight: 500;
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.15s;
+}
+
+.fav-ctx-item:hover {
+  background: var(--soft);
+}
+
+@keyframes fadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes popIn {
+  from {
+    opacity: 0;
+    transform: scale(0.96) translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+@keyframes popDown {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes popDownCenter {
+  from {
+    opacity: 0;
+    transform: translateX(-50%) translateY(-4px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(-50%) translateY(0) scale(1);
+  }
+}
+
+@media (max-width: 800px) {
+  .card-ext-icon {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
 }
 
 @media (max-width: 800px) {
