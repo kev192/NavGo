@@ -18,14 +18,16 @@ function loadTurnstileScript() {
   return scriptPromise;
 }
 
-export default function TurnstileWidget({ siteKey, onVerify, resetKey = 0 }) {
+export default function TurnstileWidget({ siteKey, onVerify, onError, resetKey = 0 }) {
   const containerRef = useRef(null);
   const widgetIdRef = useRef(null);
   const onVerifyRef = useRef(onVerify);
+  const onErrorRef = useRef(onError);
 
   useEffect(() => {
     onVerifyRef.current = onVerify;
-  }, [onVerify]);
+    onErrorRef.current = onError;
+  }, [onVerify, onError]);
 
   useEffect(() => {
     if (!siteKey) return;
@@ -36,9 +38,18 @@ export default function TurnstileWidget({ siteKey, onVerify, resetKey = 0 }) {
       widgetIdRef.current = window.turnstile.render(containerRef.current, {
         sitekey: siteKey,
         theme: isDark ? 'dark' : 'light',
-        callback: (token) => onVerifyRef.current?.(token),
-        'expired-callback': () => onVerifyRef.current?.(''),
-        'error-callback': () => onVerifyRef.current?.(''),
+        callback: (token) => {
+          onVerifyRef.current?.(token);
+          onErrorRef.current?.('');
+        },
+        'expired-callback': () => {
+          onVerifyRef.current?.('');
+          onErrorRef.current?.('人机验证已过期，请重新勾选验证');
+        },
+        'error-callback': () => {
+          onVerifyRef.current?.('');
+          onErrorRef.current?.('人机验证加载失败或未通过，请重试');
+        },
       });
     });
 

@@ -80,11 +80,12 @@ export function SettingsModal({
 
       <div className="field">
         <label>壁纸氛围</label>
-        <div className="seg-group">
+        <div className="seg-group four">
           {[
             { id: 'dawn', label: '晨曦山峦' },
-            { id: 'minimal', label: '极简磨砂' },
+            { id: 'minimal', label: '雪岚淡雾' },
             { id: 'starry', label: '深邃星夜' },
+            { id: 'bing', label: '必应每日' },
           ].map((item) => (
             <button
               key={item.id}
@@ -425,11 +426,16 @@ export function RecommendModal({ turnstileSiteKey = '', onSubmit, onClose }) {
   const [category, setCategory] = useState('AI 工具');
   const [reason, setReason] = useState('');
   const [turnstileToken, setTurnstileToken] = useState('');
+  const [tsError, setTsError] = useState('');
+  const [tsResetKey, setTsResetKey] = useState(0);
 
   const handleSubmit = (e) => {
     e.preventDefault();
     if (!name.trim() || !url.trim()) return;
-    if (turnstileSiteKey && !turnstileToken) return;
+    if (turnstileSiteKey && !turnstileToken) {
+      setTsError('请先完成上方人机验证后再提交');
+      return;
+    }
     onSubmit({
       name: name.trim(),
       url: url.trim(),
@@ -482,12 +488,26 @@ export function RecommendModal({ turnstileSiteKey = '', onSubmit, onClose }) {
             onChange={(e) => setReason(e.target.value)}
           />
         </div>
-        <TurnstileWidget siteKey={turnstileSiteKey} onVerify={setTurnstileToken} />
-        <button
-          type="submit"
-          className="primary-btn"
-          disabled={Boolean(turnstileSiteKey && !turnstileToken)}
-        >
+        <TurnstileWidget
+          siteKey={turnstileSiteKey}
+          onVerify={(tk) => {
+            setTurnstileToken(tk);
+            if (tk) setTsError('');
+          }}
+          onError={(msg) => {
+            if (msg) {
+              setTsError(msg);
+              setTsResetKey((k) => k + 1);
+            }
+          }}
+          resetKey={tsResetKey}
+        />
+        {tsError && (
+          <p style={{ margin: '-4px 0 12px', fontSize: 13, color: '#ef4444', textAlign: 'center' }}>
+            {tsError}
+          </p>
+        )}
+        <button type="submit" className="primary-btn">
           提交审核
         </button>
       </form>

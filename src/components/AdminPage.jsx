@@ -516,6 +516,7 @@ export default function AdminPage({
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [turnstileToken, setTurnstileToken] = useState('');
+  const [turnstileError, setTurnstileError] = useState('');
   const [turnstileResetKey, setTurnstileResetKey] = useState(0);
   const [loading, setLoading] = useState(false);
 
@@ -617,9 +618,12 @@ export default function AdminPage({
   const handleLogin = async (e) => {
     e.preventDefault();
     if (turnstileSiteKey && !turnstileToken) {
-      showToast('请先完成人机验证');
+      const msg = '请先完成人机验证';
+      setTurnstileError(msg);
+      showToast(msg);
       return;
     }
+    setTurnstileError('');
     setLoading(true);
     try {
       const res = await fetch('/api/admin/login', {
@@ -629,16 +633,21 @@ export default function AdminPage({
       });
       const data = await res.json();
       if (!res.ok) {
-        showToast(data.error || '管理员账号或密码错误');
+        const msg = data.error || '管理员账号或密码错误';
+        setTurnstileError(msg);
+        showToast(msg);
         setTurnstileToken('');
         setTurnstileResetKey((k) => k + 1);
         return;
       }
       setPassword('');
       setTurnstileToken('');
+      setTurnstileError('');
       onLoginSuccess(data.token, data.username);
     } catch {
-      showToast('无法连接 Worker 后端，请使用 npm run cf:dev 启动');
+      const msg = '无法连接 Worker 后端，请使用 npm run cf:dev 启动';
+      setTurnstileError(msg);
+      showToast(msg);
       setTurnstileToken('');
       setTurnstileResetKey((k) => k + 1);
     } finally {
@@ -1078,13 +1087,27 @@ export default function AdminPage({
             </div>
             <TurnstileWidget
               siteKey={turnstileSiteKey}
-              onVerify={setTurnstileToken}
+              onVerify={(tk) => {
+                setTurnstileToken(tk);
+                if (tk) setTurnstileError('');
+              }}
+              onError={(msg) => {
+                if (msg) {
+                  setTurnstileError(msg);
+                  showToast(msg);
+                }
+              }}
               resetKey={turnstileResetKey}
             />
+            {turnstileError && (
+              <p style={{ margin: '-4px 0 12px', fontSize: 13, color: '#ef4444', textAlign: 'center' }}>
+                {turnstileError}
+              </p>
+            )}
             <button
               type="submit"
               className="primary-btn"
-              disabled={loading || Boolean(turnstileSiteKey && !turnstileToken)}
+              disabled={loading}
             >
               {loading ? '验证中...' : '进入管理后台'}
             </button>

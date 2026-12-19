@@ -61,22 +61,28 @@ function getTodayKey(date) {
   return `${y}-${m}-${d}`;
 }
 
-function getOrCreateDailyQuoteIdx(date) {
+function getOrCreateDailyQuoteList(date) {
   const todayKey = getTodayKey(date);
   try {
-    const saved = JSON.parse(localStorage.getItem('navi_daily_quote') || 'null');
-    if (saved && saved.date === todayKey && typeof saved.index === 'number') {
-      return saved.index % DAILY_QUOTES.length;
+    const saved = JSON.parse(localStorage.getItem('navi_daily_quotes_v2') || 'null');
+    if (
+      saved &&
+      saved.date === todayKey &&
+      Array.isArray(saved.indices) &&
+      saved.indices.length === 5
+    ) {
+      return saved.indices.map((i) => i % DAILY_QUOTES.length);
     }
-    const prevIdx = saved?.index;
-    let nextIdx = Math.floor(Math.random() * DAILY_QUOTES.length);
-    if (DAILY_QUOTES.length > 1 && nextIdx === prevIdx) {
-      nextIdx = (nextIdx + 1) % DAILY_QUOTES.length;
+    const pool = Array.from({ length: DAILY_QUOTES.length }, (_, i) => i);
+    for (let i = pool.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [pool[i], pool[j]] = [pool[j], pool[i]];
     }
-    localStorage.setItem('navi_daily_quote', JSON.stringify({ date: todayKey, index: nextIdx }));
-    return nextIdx;
+    const picked = pool.slice(0, Math.min(5, DAILY_QUOTES.length));
+    localStorage.setItem('navi_daily_quotes_v2', JSON.stringify({ date: todayKey, indices: picked }));
+    return picked;
   } catch {
-    return 0;
+    return [0, 1, 2, 3, 4].map((i) => i % DAILY_QUOTES.length);
   }
 }
 
@@ -154,9 +160,13 @@ export default function App() {
   const [showFeatured, setShowFeatured] = useState(() => readStorage('navi_show_featured', true));
   const [openNewTab, setOpenNewTab] = useState(() => readStorage('navi_new_tab', true));
 
-  // 时间、每日一句、滚动状态
+  // 时间、每日一言（每天随机 5 句，每 5 秒上下翻动）、滚动状态
   const [now, setNow] = useState(() => new Date());
-  const [quoteIdx, setQuoteIdx] = useState(() => getOrCreateDailyQuoteIdx(new Date()));
+  const [dailyQuoteIndices, setDailyQuoteIndices] = useState(() =>
+    getOrCreateDailyQuoteList(new Date())
+  );
+  const [quoteIdx, setQuoteIdx] = useState(0);
+  const [quotePaused, setQuotePaused] = useState(false);
   const [calendarOpen, setCalendarOpen] = useState(false);
   const [showBackTop, setShowBackTop] = useState(false);
 
@@ -687,13 +697,23 @@ export default function App() {
       const current = new Date();
       setNow((prev) => {
         if (getTodayKey(prev) !== getTodayKey(current)) {
-          setQuoteIdx(getOrCreateDailyQuoteIdx(current));
+          setDailyQuoteIndices(getOrCreateDailyQuoteList(current));
+          setQuoteIdx(0);
         }
         return current;
       });
     }, 15000);
     return () => clearInterval(timer);
   }, []);
+
+  // 每日一言每 5 秒自动上下翻动切换（5 句循环，悬停暂停）
+  useEffect(() => {
+    if (view !== 'home' || !showQuote || quotePaused || dailyQuoteIndices.length <= 1) return;
+    const timer = setInterval(() => {
+      setQuoteIdx((prev) => (prev + 1) % dailyQuoteIndices.length);
+    }, 5000);
+    return () => clearInterval(timer);
+  }, [view, showQuote, quotePaused, dailyQuoteIndices.length]);
 
   useEffect(() => {
     const onDocClick = (e) => {
@@ -724,17 +744,12 @@ export default function App() {
   };
 
   const nextQuote = () => {
-    setQuoteIdx((prev) => {
-      const next = (prev + 1) % DAILY_QUOTES.length;
-      try {
-        localStorage.setItem(
-          'navi_daily_quote',
-          JSON.stringify({ date: getTodayKey(now), index: next })
-        );
-      } catch {}
-      return next;
-    });
+    setQuoteIdx((prev) => (prev + 1) % Math.max(1, dailyQuoteIndices.length));
   };
+
+  const currentQuoteText =
+    DAILY_QUOTES[dailyQuoteIndices[quoteIdx % Math.max(1, dailyQuoteIndices.length)]] ||
+    DAILY_QUOTES[0];
 
   const currentEngine =
     SEARCH_ENGINES.find((e) => e.id === engineId) || SEARCH_ENGINES[0];
@@ -759,19 +774,18 @@ export default function App() {
     window.open(url, openNewTab ? '_blank' : '_self', 'noopener,noreferrer');
   };
 
-  const suggestions = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    if (!q) return [];
-    return allSites
-      .filter(
-        (s) =>
-          s.name.toLowerCase().includes(q) ||
-          s.url.toLowerCase().includes(q) ||
-          s.desc.toLowerCase().includes(q) ||
-          s.tags?.some((t) => t.toLowerCase().includes(q))
-      )
-      .slice(0, 6);
-  }, [query, allSites]);
+  const trimmedQuery = query.trim().toLowerCase();
+  const suggestions = !trimmedQuery
+    ? []
+    : allSites
+        .filter(
+          (s) =>
+            s.name.toLowerCase().includes(trimmedQuery) ||
+            s.url.toLowerCase().includes(trimmedQuery) ||
+            s.desc.toLowerCase().includes(trimmedQuery) ||
+            s.tags?.some((t) => t.toLowerCase().includes(trimmedQuery))
+        )
+        .slice(0, 6);
 
   // 快速访问列表
   const quickSites = useMemo(
@@ -1252,7 +1266,17 @@ export default function App() {
       {/* 顶部山景 / 极简氛围背景 */}
       <div
         className={`land bg-${wallpaperMode}${view !== 'home' ? ' compact' : ''}`}
-        style={wallpaperMode === 'dawn' ? { backgroundImage: 'url(/dawn.webp)' } : undefined}
+        style={
+          wallpaperMode === 'dawn'
+            ? { backgroundImage: 'url(/dawn.webp)' }
+            : wallpaperMode === 'minimal'
+            ? { backgroundImage: 'url(/mist.jpg)' }
+            : wallpaperMode === 'starry'
+            ? { backgroundImage: 'url(/starry.jpg)' }
+            : wallpaperMode === 'bing'
+            ? { backgroundImage: 'url(/api/wallpaper/bing)' }
+            : undefined
+        }
       />
 
       {/* 管理后台页面隐藏前台顶部导航栏 */}
@@ -1431,8 +1455,17 @@ export default function App() {
                 )}
                 {showQuote && (
                   <div>
-                    <button type="button" className="daily-line" onClick={nextQuote}>
-                      {DAILY_QUOTES[quoteIdx]}
+                    <button
+                      type="button"
+                      className="daily-line"
+                      onClick={nextQuote}
+                      onMouseEnter={() => setQuotePaused(true)}
+                      onMouseLeave={() => setQuotePaused(false)}
+                      title="点击切换下一句（每天精选 5 句每 5 秒轮换）"
+                    >
+                      <span key={currentQuoteText} className="daily-line-text">
+                        {currentQuoteText}
+                      </span>
                     </button>
                   </div>
                 )}

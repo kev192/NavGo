@@ -573,6 +573,55 @@ export default {
       });
     }
 
+    // 公开：必应每日壁纸代理（缓存 6 小时，避免前端跨域与直接暴露外链）
+    if (pathname === '/api/wallpaper/bing' && method === 'GET') {
+      const cache = caches.default;
+      const cacheKey = new Request(url.toString(), { method: 'GET' });
+      const cached = await cache.match(cacheKey);
+      if (cached) return cached;
+
+      try {
+        const apiRes = await fetch(
+          'https://cn.bing.com/HPImageArchive.aspx?format=js&idx=0&n=1&mkt=zh-CN',
+          {
+            headers: { 'User-Agent': 'NavGo-Wallpaper-Proxy/1.0' },
+            cf: { cacheTtl: 21600, cacheEverything: true },
+          }
+        );
+        if (!apiRes.ok) {
+          return new Response(null, { status: 502 });
+        }
+        const data = await apiRes.json();
+        const imgPath = data?.images?.[0]?.url;
+        if (!imgPath) {
+          return new Response(null, { status: 404 });
+        }
+        const imgUrl = imgPath.startsWith('http') ? imgPath : `https://cn.bing.com${imgPath}`;
+        const imgRes = await fetch(imgUrl, {
+          headers: { 'User-Agent': 'NavGo-Wallpaper-Proxy/1.0' },
+          cf: { cacheTtl: 21600, cacheEverything: true },
+        });
+        if (!imgRes.ok) {
+          return new Response(null, { status: 502 });
+        }
+        const ct = imgRes.headers.get('content-type') || 'image/jpeg';
+        const buf = await imgRes.arrayBuffer();
+        const resp = new Response(buf, {
+          status: 200,
+          headers: {
+            'Content-Type': ct,
+            'Cache-Control': 'public, max-age=21600, s-maxage=21600',
+          },
+        });
+        if (ctx?.waitUntil) {
+          ctx.waitUntil(cache.put(cacheKey, resp.clone()));
+        }
+        return resp;
+      } catch {
+        return new Response(null, { status: 502 });
+      }
+    }
+
     // 公开：获取分类、站点列表、默认快速访问与站点基础配置
     if (pathname === '/api/sites' && method === 'GET') {
       const [allSites, allCategories, defaultQuickIds, siteConfig] = await Promise.all([
